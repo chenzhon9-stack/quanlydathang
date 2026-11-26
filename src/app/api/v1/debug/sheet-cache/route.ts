@@ -8,6 +8,7 @@ import {
   invalidateSheetCache,
 } from "@/lib/sheets/sheet-cache";
 import { success, error, jsonResponse } from "@/lib/api";
+import { currentYearVN } from "@/lib/sheets/date";
 
 /**
  * GET /api/v1/debug/sheet-cache
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const year = Number(searchParams.get("year") || new Date().getFullYear());
+    const year = Number(searchParams.get("year") || currentYearVN());
     const clear = searchParams.get("clear") === "1";
     const probe = searchParams.get("probe") === "1";
 

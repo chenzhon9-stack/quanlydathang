@@ -9,7 +9,7 @@ import type {
   DetailStatus,
   PhanLoaiHH,
 } from "@/types";
-import { normalizeSheetDate } from "@/lib/sheets/date";
+import { normalizeSheetDate, currentYearVN } from "@/lib/sheets/date";
 import { parseNumberVN } from "@/lib/parse";
 
 function num(v: string | undefined): number {
@@ -245,7 +245,7 @@ export function mapPayableRow(row: Record<string, string>): Payable {
 export function mapOpeningRow(row: Record<string, string>): OpeningBalance {
   return {
     id: pick(row, ["ID_DD", "IdDD", "id"]),
-    year: num(pick(row, ["Nam", "Year", "year"])) || new Date().getFullYear(),
+    year: num(pick(row, ["Nam", "Year", "year"])) || currentYearVN(),
     supplierId: pick(row, ["MaNCC", "Ma_NCC", "supplierId"]),
     supplierName:
       pick(row, ["TenNCC", "Ten_NCC", "supplierName"]) || undefined,

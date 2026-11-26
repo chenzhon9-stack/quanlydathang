@@ -1,8 +1,9 @@
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
-import { yearOfDate } from "@/lib/sheets/date";
-import { mapOrderRow } from "@/mappers/sheet.mapper";
+import { yearOfDate, currentYearVN } from "@/lib/sheets/date";
+import { detailInYearView } from "@/lib/sheets/year-view";
+import { mapDetailRow, mapOrderRow } from "@/mappers/sheet.mapper";
 import { getOrdersByYear } from "@/mocks/data";
 import type { Order } from "@/types";
 
@@ -38,7 +39,7 @@ export class OrderRepository {
     status?: string;
     supplierId?: string;
   }): Promise<Order[]> {
-    const year = filter.year ?? new Date().getFullYear();
+    const year = filter.year ?? currentYearVN();
 
     if (!isSheetsConfigured()) {
       // Production thiếu cấu hình → [] (không mock như dữ liệu thật)
@@ -69,9 +70,16 @@ export class OrderRepository {
 
       // Chỉ giữ đơn đúng năm. y === null (parse lỗi) → loại, không nhét mọi năm.
       // Production: KHÔNG fallback "return all" khi match=0 (tránh lộ kỳ + che bug ngày).
+      // Ngoại lệ: đơn đặt năm trước nhưng còn nhận/giao trong năm này (đơn trải qua năm).
+      const crossYearIds = await this.crossYearOrderIds(orders, year);
       const byYear = orders.filter((o) => {
         const y = yearOfDate(o.orderDate);
-        return y === year;
+        if (y === year) return true;
+        return (
+          y !== null &&
+          y < year &&
+          crossYearIds.has(String(o.orderId || "").trim().toUpperCase())
+        );
       });
 
       if (byYear.length === 0 && orders.length > 0) {
@@ -94,9 +102,56 @@ export class OrderRepository {
     }
   }
 
+  /**
+   * MaDon của đơn đặt trước `year` nhưng có dòng CT còn việc trong `year`
+   * (nhận trong năm hoặc còn dở dang từ năm liền trước). Lỗi đọc CT → rỗng
+   * (giữ hành vi cũ: chỉ đơn đặt đúng năm).
+   */
+  private static async crossYearOrderIds(
+    orders: Order[],
+    year: number
+  ): Promise<Set<string>> {
+    const out = new Set<string>();
+    const hasEarlier = orders.some((o) => {
+      const y = yearOfDate(o.orderDate);
+      return y !== null && y < year;
+    });
+    if (!hasEarlier) return out;
+    try {
+      const ctRows = await readSheetAsObjects(SHEETS.CT, { year });
+      for (const r of ctRows) {
+        const d = mapDetailRow(r);
+        if (!d.orderId || !d.detailId) continue;
+        if (!detailInYearView(d, year)) continue;
+        out.add(String(d.orderId).trim().toUpperCase());
+      }
+    } catch (e) {
+      console.error("[OrderRepository] cross-year CT load failed", e);
+    }
+    return out;
+  }
+
+  /**
+   * Tìm đơn theo mã trong file của `year`, KHÔNG lọc theo năm ngày đặt:
+   * mã đơn là duy nhất, và đơn đặt năm trước vẫn phải sửa/nhận/giao được
+   * khi người dùng đang ở năm mới.
+   */
   static async findById(maDon: string, year?: number): Promise<Order | null> {
-    const list = await this.findMany({ year });
     const id = maDon.trim();
+    if (!id) return null;
+    const y = year ?? currentYearVN();
+    let list: Order[];
+    if (!isSheetsConfigured()) {
+      list = await this.findMany({ year: y });
+    } else {
+      try {
+        const rows = await readSheetAsObjects(SHEETS.DH, { year: y });
+        list = rows.map(mapOrderRow).filter((o) => o.orderId);
+      } catch (e) {
+        console.error("[OrderRepository] findById DonHang failed", e);
+        return null;
+      }
+    }
     return (
       list.find((o) => o.orderId === id) ||
       list.find((o) => o.orderId.toLowerCase() === id.toLowerCase()) ||

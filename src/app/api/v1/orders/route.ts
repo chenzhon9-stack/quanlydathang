@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser, resolveScope } from "@/lib/auth";
 import { OrderService } from "@/services/order.service";
 import { success, error, jsonResponse } from "@/lib/api";
+import { currentYearVN } from "@/lib/sheets/date";
 
 /** GET /api/v1/orders — listOrders */
 export async function GET(req: NextRequest) {
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
       toDate: searchParams.get("toDate") || undefined,
       year: searchParams.get("year")
         ? Number(searchParams.get("year"))
-        : new Date().getFullYear(),
+        : currentYearVN(),
       status: searchParams.get("status") || undefined,
       supplierId: searchParams.get("supplierId") || undefined,
       page: searchParams.get("page") ? Number(searchParams.get("page")) : 1,

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { OrderService } from "@/services/order.service";
 import { success, error, jsonResponse } from "@/lib/api";
+import { currentYearVN } from "@/lib/sheets/date";
 
 type Ctx = { params: Promise<{ maDon: string }> };
 
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
     const { maDon } = await ctx.params;
     const body = await req.json().catch(() => ({}));
-    const year = body.year ? Number(body.year) : new Date().getFullYear();
+    const year = body.year ? Number(body.year) : currentYearVN();
     const result = await OrderService.cancelOrder(
       decodeURIComponent(maDon),
       user,

@@ -26,6 +26,7 @@ import {
   resolveDonGiaMua,
   type GiaMuaRow,
 } from "@/lib/finance/giamua";
+import { currentYearVN } from "@/lib/sheets/date";
 
 function applyPagination<T>(
   items: T[],
@@ -71,7 +72,7 @@ export class ReportService {
       };
     }
 
-    const year = filter.year ?? new Date().getFullYear();
+    const year = filter.year ?? currentYearVN();
     // Sản lượng nhận theo năm nhận (gộp sheet năm trước nếu đặt năm cũ)
     let details = await ReportRepository.getDetailsForReceiveYear(year);
 
@@ -139,7 +140,7 @@ export class ReportService {
       };
     }
 
-    const year = filter.year ?? new Date().getFullYear();
+    const year = filter.year ?? currentYearVN();
     let deliveries = await ReportRepository.getDeliveries(year);
     deliveries = deliveries.filter((d: Delivery) => !d.deleted);
 
@@ -184,7 +185,7 @@ export class ReportService {
       };
     }
 
-    const year = filter.year ?? new Date().getFullYear();
+    const year = filter.year ?? currentYearVN();
     let plans = await ReportRepository.getPlans(year);
 
     // P0: KHSL theo NCC — chỉ ALL / MANAGEMENT; OWN_CUSTOMER/OWNER → rỗng
@@ -226,7 +227,7 @@ export class ReportService {
     }
 
     // V21: fromDate & toDate cùng năm tài chính
-    const yearHint = filter.year ?? new Date().getFullYear();
+    const yearHint = filter.year ?? currentYearVN();
     let fromDate = (filter.fromDate || `${yearHint}-01-01`).slice(0, 10);
     let toDate = (filter.toDate || `${yearHint}-12-31`).slice(0, 10);
     const y1 = Number(fromDate.slice(0, 4));
@@ -493,7 +494,7 @@ export class ReportService {
       user,
       "NCC ngoài phạm vi — không xem chi tiết công nợ."
     );
-    const yearHint = filter.year ?? new Date().getFullYear();
+    const yearHint = filter.year ?? currentYearVN();
     const fromDate = (filter.fromDate || `${yearHint}-01-01`).slice(0, 10);
     const toDate = (filter.toDate || `${yearHint}-12-31`).slice(0, 10);
     const Y = Number(fromDate.slice(0, 4));

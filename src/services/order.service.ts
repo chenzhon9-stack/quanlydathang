@@ -1359,10 +1359,7 @@ export class OrderService {
     let lanGui = 0;
     let guiLaiMail = false;
     try {
-      const orders = await OrderRepository.findMany({ year: y });
-      const order = orders.find(
-        (o) => String(o.orderId).toUpperCase() === String(orderId).toUpperCase()
-      );
+      const order = await OrderRepository.findById(String(orderId), y);
       if (order) {
         lanGui = Number(order.sendCount) || 0;
         guiLaiMail = !!(order as { resendMail?: boolean }).resendMail;
@@ -1407,10 +1404,7 @@ export class OrderService {
       if (!isSheetsConfigured()) {
         throw { code: "SHEETS_NOT_CONFIGURED", message: "Sheets chưa cấu hình" };
       }
-      const ordersApp = await OrderRepository.findMany({ year: y });
-      const orderApp = ordersApp.find(
-        (o) => String(o.orderId).toUpperCase() === String(orderId).toUpperCase()
-      );
+      const orderApp = await OrderRepository.findById(String(orderId), y);
       if (!orderApp) {
         throw { code: "NOT_FOUND", message: `Không tìm thấy đơn ${orderId}` };
       }
@@ -1931,10 +1925,7 @@ export class OrderService {
     if (!isSheetsConfigured()) {
       throw { code: "SHEETS_NOT_CONFIGURED", message: "Sheets chưa cấu hình" };
     }
-    const orders = await OrderRepository.findMany({ year: y });
-    const order = orders.find(
-      (o) => String(o.orderId).toUpperCase() === String(orderId).toUpperCase()
-    );
+    const order = await OrderRepository.findById(String(orderId), y);
     if (!order) {
       throw { code: "NOT_FOUND", message: `Không tìm thấy đơn ${orderId}` };
     }
@@ -2073,10 +2064,7 @@ export class OrderService {
       throw { code: "SHEETS_NOT_CONFIGURED", message: "Sheets chưa cấu hình" };
     }
     const y = year ?? currentYearVN();
-    const orders = await OrderRepository.findMany({ year: y });
-    const order = orders.find(
-      (o) => String(o.orderId).toUpperCase() === String(orderId).toUpperCase()
-    );
+    const order = await OrderRepository.findById(String(orderId), y);
     if (!order) {
       throw { code: "NOT_FOUND", message: `Không tìm thấy đơn ${orderId}` };
     }
@@ -2166,7 +2154,8 @@ export class OrderService {
     const newNgayDatHang = formatDateTimeVN(now); // yyyy-MM-dd HH:mm:ss (Asia/Ho_Chi_Minh)
     const clock = resolveMaDonClock(order.supplierId, newNgayDatHang);
     let newMaDon = generateMaDon(order.supplierId, newNgayDatHang);
-    const existing = new Set(orders.map((o) => String(o.orderId)));
+    const existingOrders = await OrderRepository.findMany({ year: y });
+    const existing = new Set(existingOrders.map((o) => String(o.orderId)));
     for (let i = 0; i < 30 && existing.has(newMaDon); i++) {
       const d = new Date(clock.getTime() + (i + 1) * 1000);
       newMaDon = generateMaDon(order.supplierId, d);

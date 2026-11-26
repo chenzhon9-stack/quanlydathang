@@ -1,7 +1,8 @@
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
-import { yearOfDate } from "@/lib/sheets/date";
+import { currentYearVN } from "@/lib/sheets/date";
+import { detailInYearView } from "@/lib/sheets/year-view";
 import { mapDetailRow } from "@/mappers/sheet.mapper";
 import { getDetailsByYear } from "@/mocks/data";
 import type { OrderDetail } from "@/types";
@@ -42,7 +43,7 @@ export class DetailRepository {
     orderId?: string;
     supplierId?: string;
   }): Promise<OrderDetail[]> {
-    const year = filter.year ?? new Date().getFullYear();
+    const year = filter.year ?? currentYearVN();
 
     if (!isSheetsConfigured()) {
       console.info("[DetailRepository] Sheets not configured → mock");
@@ -56,10 +57,8 @@ export class DetailRepository {
         `[DetailRepository] raw=${rows.length} mapped=${details.length} sample=${details[0]?.detailId || "-"}`
       );
 
-      const byYear = details.filter((d) => {
-        const y = yearOfDate(d.orderDate);
-        return y === null || y === year;
-      });
+      // Đơn đặt năm trước nhưng nhận/giao trong năm này vẫn hiện (year-view.ts)
+      const byYear = details.filter((d) => detailInYearView(d, year));
       if (byYear.length === 0 && details.length > 0) {
         console.warn(
           `[DetailRepository] year=${year} match=0 total=${details.length} → all`
@@ -93,7 +92,7 @@ export class DetailRepository {
     };
     push(year);
     push(parsed);
-    push(new Date().getFullYear());
+    push(currentYearVN());
 
     const match = (rows: OrderDetail[]) =>
       rows.find(

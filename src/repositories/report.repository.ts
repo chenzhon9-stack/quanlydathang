@@ -1,7 +1,7 @@
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS as SheetName } from "@/lib/sheets/constants";
-import { yearOfDate } from "@/lib/sheets/date";
+import { yearOfDate, currentYearVN } from "@/lib/sheets/date";
 import {
   mapOrderRow,
   mapDetailRow,
@@ -130,7 +130,7 @@ export class ReportRepository {
     }
     if (y1 != null) return [y1];
     if (y2 != null) return [y2];
-    const fb = fallbackYear ?? new Date().getFullYear();
+    const fb = fallbackYear ?? currentYearVN();
     return [fb];
   }
 

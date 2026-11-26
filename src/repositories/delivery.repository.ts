@@ -1,7 +1,7 @@
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
-import { yearOfDate } from "@/lib/sheets/date";
+import { yearOfDate, currentYearVN } from "@/lib/sheets/date";
 import { mapDeliveryRow } from "@/mappers/sheet.mapper";
 import { getDeliveriesByYear } from "@/mocks/data";
 import type { Delivery } from "@/types";
@@ -40,7 +40,7 @@ export class DeliveryRepository {
     customerId?: string;
     includeDeleted?: boolean;
   }): Promise<Delivery[]> {
-    const year = filter.year ?? new Date().getFullYear();
+    const year = filter.year ?? currentYearVN();
 
     if (!isSheetsConfigured()) {
       console.info("[DeliveryRepository] Sheets not configured → mock");

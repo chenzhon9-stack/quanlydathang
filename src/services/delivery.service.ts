@@ -718,7 +718,7 @@ export class DeliveryService {
         deliveryDate: payload.deliveryDate,
         customerId: payload.customerId,
       }),
-      year: year ?? new Date().getFullYear(),
+      year: year ?? currentYearVN(),
     }).catch(() => {});
 
     return {

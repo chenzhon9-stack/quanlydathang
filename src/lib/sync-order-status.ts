@@ -13,6 +13,7 @@ import { updateSheetRowByKey, readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
 import { STATUS_CT, STATUS_DON } from "@/lib/status";
 import { DetailRepository } from "@/repositories/detail.repository";
+import { currentYearVN } from "@/lib/sheets/date";
 
 function norm(s: string) {
   return String(s || "").trim();
@@ -86,7 +87,7 @@ export async function syncOrderStatusByOrderId(
   orderId: string,
   year?: number
 ): Promise<{ orderId: string; status: string; active: number; done: number }> {
-  const y = year ?? new Date().getFullYear();
+  const y = year ?? currentYearVN();
   if (!orderId) {
     return { orderId: "", status: "", active: 0, done: 0 };
   }
@@ -172,7 +173,7 @@ export async function syncOrderStatusByDetailId(
   detailId: string,
   year?: number
 ): Promise<{ orderId: string; status: string } | null> {
-  const y = year ?? new Date().getFullYear();
+  const y = year ?? currentYearVN();
   const details = await DetailRepository.findMany({ year: y });
   const ct = details.find((d) => d.detailId === detailId);
   if (!ct?.orderId) return null;

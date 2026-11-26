@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { DetailService } from "@/services/detail.service";
 import { success, error, jsonResponse } from "@/lib/api";
+import { currentYearVN } from "@/lib/sheets/date";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const { id } = await ctx.params;
     const body = await req.json().catch(() => ({}));
     const mode = body.mode === "delete" ? "delete" : "cancel";
-    const year = body.year ? Number(body.year) : new Date().getFullYear();
+    const year = body.year ? Number(body.year) : currentYearVN();
     const result = await DetailService.cancelDetail(
       decodeURIComponent(id),
       mode,

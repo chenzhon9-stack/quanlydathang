@@ -17,7 +17,7 @@ import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { isExcludedDetailStatus } from "@/lib/reports/exclude-detail";
-import { ymdDate } from "@/lib/sheets/date";
+import { ymdDate, currentYearVN } from "@/lib/sheets/date";
 import {
   dynamicGroupBy,
   applyDynamicSort,
@@ -198,7 +198,7 @@ export class ReportBuilderService {
     return ReportRepository.yearsForDateRange(
       params.fromDate,
       params.toDate,
-      params.year ?? new Date().getFullYear()
+      params.year ?? currentYearVN()
     );
   }
 

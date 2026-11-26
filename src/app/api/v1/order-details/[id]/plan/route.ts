@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { DeliveryService } from "@/services/delivery.service";
 import { success, error, jsonResponse } from "@/lib/api";
+import { currentYearVN } from "@/lib/sheets/date";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,7 +17,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
 
     const { id } = await ctx.params;
     const body = await req.json().catch(() => ({}));
-    const year = body.year ? Number(body.year) : new Date().getFullYear();
+    const year = body.year ? Number(body.year) : currentYearVN();
     // OrderManageModal gửi `deliveries`; DeliveryEditorModal gửi `rows`
     const rawRows = Array.isArray(body.rows)
       ? body.rows
