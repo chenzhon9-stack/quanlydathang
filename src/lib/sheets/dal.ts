@@ -1,5 +1,6 @@
 import { isSheetDateEndField, isSheetDateOnlyField, toSheetSerialDate, toSheetSerialDateTime, toSheetSerialEndOfDay, ymdDate } from "./date";
 import { getSheetsClient, getSpreadsheetId } from "./client";
+import { assertSheetWritable } from "./freeze";
 import {
   getSheetCache,
   setSheetCache,
@@ -258,6 +259,7 @@ export async function updateSheetRowsByKey(
 ): Promise<Map<string, number>> {
   const result = new Map<string, number>();
   if (!items.length) return result;
+  await assertSheetWritable(year);
 
   // gộp patch trùng khoá (patch sau ghi đè patch trước)
   const merged = new Map<
@@ -372,6 +374,7 @@ export async function updateSheetRowsAt(
   year?: number
 ): Promise<void> {
   if (!items.length) return;
+  await assertSheetWritable(year);
   const headers = await getSheetHeaders(sheetName, year);
   const data: CellData[] = [];
   for (const it of items) {
@@ -404,6 +407,7 @@ export async function updateSheetRowAt(
   year?: number
 ): Promise<void> {
   if (a1Row < 2) throw new Error("Không ghi đè header");
+  await assertSheetWritable(year);
   const sheets = getSheetsClient();
   const spreadsheetId = getSpreadsheetId(year);
   const res = await sheets.spreadsheets.values.get({
@@ -444,6 +448,7 @@ export async function appendSheetRows(
   year?: number
 ): Promise<void> {
   if (!rows.length) return;
+  await assertSheetWritable(year);
   const headers = await getSheetHeaders(sheetName, year);
   if (!headers.length) throw new Error(`Sheet ${sheetName} thiếu header`);
   const values = rows.map((data) =>
@@ -501,6 +506,7 @@ export async function deleteSheetRows(
 ): Promise<void> {
   const rows = [...new Set(a1Rows)].filter((r) => r >= 2).sort((a, b) => b - a);
   if (!rows.length) return;
+  await assertSheetWritable(year);
   const sheetId = await getSheetId(sheetName, year);
   await getSheetsClient().spreadsheets.batchUpdate({
     spreadsheetId: getSpreadsheetId(year),
