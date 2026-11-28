@@ -270,6 +270,50 @@ export default function SystemPage() {
     }
   }
 
+  /** Công tắc cờ vận hành: ghi System_Config (sheet) qua API properties — không cần deploy */
+  const exportFlagOn = ["TRUE", "1", "YES"].includes(
+    String(
+      propItems.find((p) => p.source === "sheet" && p.key.toUpperCase() === "DISABLE_DELIVERY_EXPORT")?.value ?? ""
+    )
+      .trim()
+      .toUpperCase()
+  );
+
+  async function toggleDeliveryExport() {
+    const next = exportFlagOn ? "FALSE" : "TRUE";
+    if (
+      next === "TRUE" &&
+      !window.confirm("Chặn xuất Excel tab Giao hàng cho mọi người dùng? (Bật lại bằng công tắc này, không cần deploy)")
+    )
+      return;
+    setPropBusy(true);
+    try {
+      const token = localStorage.getItem("token") || "";
+      const res = await fetch("/api/v1/admin/system/properties", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key: "DISABLE_DELIVERY_EXPORT",
+          value: next,
+          ghiChu: "TRUE = chặn xuất Excel tab Giao hàng",
+          year,
+          source: "sheet",
+        }),
+      });
+      const json = await res.json();
+      if (!json.success) {
+        alert(json.error?.message || "Lưu thất bại");
+        return;
+      }
+      setToast(next === "TRUE" ? "Đã KHÓA xuất Excel Giao hàng." : "Đã MỞ xuất Excel Giao hàng.");
+      await loadProps();
+    } catch {
+      alert("Không kết nối API");
+    } finally {
+      setPropBusy(false);
+    }
+  }
+
   async function removeProp(key: string) {
     if (!confirm(`Xóa property «${key}» trên Sheet System_Config?`)) return;
     setPropBusy(true);
@@ -429,6 +473,29 @@ export default function SystemPage() {
         </div>
       </section>
 
+
+      {/* Công tắc: chặn xuất Excel tab Giao hàng (tiết kiệm CPU/timeout Vercel) */}
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-800">Chặn xuất Excel tab Giao hàng</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Bật = không ai xuất được Excel Giao hàng (API trả 403, nút bị khóa). Đổi có hiệu lực tối đa sau ~1 phút, không cần deploy.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={toggleDeliveryExport}
+            disabled={propBusy || propLoading}
+            className={
+              "rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 " +
+              (exportFlagOn ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700")
+            }
+          >
+            {exportFlagOn ? "Đang KHÓA — bấm để mở" : "Đang MỞ — bấm để khóa"}
+          </button>
+        </div>
+      </section>
 
       {/* Properties — parity GAS getSystemProperties / updateSystemProperty */}
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

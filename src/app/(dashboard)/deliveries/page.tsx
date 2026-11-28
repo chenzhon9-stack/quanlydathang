@@ -240,6 +240,18 @@ export default function DeliveriesPage() {
   }, [load]);
 
   const [exporting, setExporting] = useState(false);
+  /** Cờ admin DISABLE_DELIVERY_EXPORT (System_Config) — chỉ để khóa nút; API vẫn tự chặn */
+  const [exportDisabled, setExportDisabled] = useState(false);
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    fetch("/api/v1/system/flags", { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.success) setExportDisabled(Boolean(j.data?.deliveryExportDisabled));
+      })
+      .catch(() => {});
+  }, []);
 
   /** Xuất Excel — V21 exportDeliveriesXlsx: gọi API export (toàn bộ khoảng ngày), lọc chip + từ khóa phía client */
   async function exportXlsx() {
@@ -517,12 +529,16 @@ export default function DeliveriesPage() {
           </button>
           <button
             type="button"
-            disabled={exporting}
+            disabled={exporting || exportDisabled}
+            title={exportDisabled ? "Xuất Excel đang tạm khóa (admin)" : "Xuất Excel"}
             onClick={exportXlsx}
             className="px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-700 text-white disabled:opacity-60"
           >
             {exporting ? "Đang xuất…" : "Xuất Excel"}
           </button>
+          {exportDisabled && (
+            <span className="text-[11px] text-slate-500">Xuất Excel đang tạm khóa</span>
+          )}
           <button
             type="button"
             onClick={() => setColOpen(true)}

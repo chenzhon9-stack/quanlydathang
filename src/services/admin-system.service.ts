@@ -34,6 +34,7 @@ import { validateTolerance, qty3 } from "@/lib/business-rules";
 import { isStandardGhId } from "@/lib/sheets/counter";
 import type { UserContext } from "@/types";
 import { postGasWebhook, gasWebhookUrl } from "@/lib/gas-webhook";
+import { FLAG_DISABLE_DELIVERY_EXPORT, invalidateSystemFlagsCache } from "@/lib/system-flags";
 
 // ─── helpers ────────────────────────────────────────────────
 
@@ -1175,6 +1176,15 @@ export async function upsertSystemProperty(
     };
   }
 
+  // Cờ vận hành: chỉ nhận TRUE/FALSE (hoặc 1/0), chuẩn hóa về TRUE/FALSE
+  if (key.toUpperCase() === FLAG_DISABLE_DELIVERY_EXPORT) {
+    const v = value.trim().toUpperCase();
+    if (!["TRUE", "FALSE", "1", "0"].includes(v)) {
+      throw { code: "VALIDATION", message: `${FLAG_DISABLE_DELIVERY_EXPORT} chỉ nhận TRUE hoặc FALSE` };
+    }
+    value = v === "TRUE" || v === "1" ? "TRUE" : "FALSE";
+  }
+
   await ensureSystemConfigSheet(year);
   const rows = await readSheetAsObjects(SHEETS.SYS_CONFIG, {
     year,
@@ -1217,6 +1227,7 @@ export async function upsertSystemProperty(
     );
   }
 
+  invalidateSystemFlagsCache();
   await writeAudit({
     email: user.email,
     role: user.role,
@@ -1266,6 +1277,7 @@ export async function deleteSystemProperty(
     },
     year
   );
+  invalidateSystemFlagsCache();
   await writeAudit({
     email: user.email,
     role: user.role,

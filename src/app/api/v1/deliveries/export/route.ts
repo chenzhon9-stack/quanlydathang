@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser, resolveScope } from "@/lib/auth";
 import { DeliveryService } from "@/services/delivery.service";
 import { success, error, jsonResponse } from "@/lib/api";
+import { isDeliveryExportDisabled } from "@/lib/system-flags";
 
 export const maxDuration = 60;
 
@@ -16,6 +17,17 @@ export async function GET(req: NextRequest) {
     const user = getCurrentUser(token);
     if (!user)
       return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+
+    // Cờ admin (System_Config: DISABLE_DELIVERY_EXPORT) — chặn TRƯỚC khi đọc sheet để không tốn quota/CPU
+    if (await isDeliveryExportDisabled()) {
+      return jsonResponse(
+        error(
+          "DELIVERY_EXPORT_DISABLED",
+          "Xuất Excel tab Giao hàng đang tạm khóa. Liên hệ admin nếu cần bật lại."
+        ),
+        403
+      );
+    }
 
     const { searchParams } = new URL(req.url);
     const scope = resolveScope(user);
