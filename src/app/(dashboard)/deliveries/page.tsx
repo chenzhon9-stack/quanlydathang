@@ -513,13 +513,7 @@ export default function DeliveriesPage() {
           >
             Tải lại
           </button>
-          <button
-            type="button"
-            onClick={applyExportPreset}
-            className="px-2.5 py-1 text-xs font-semibold rounded-md bg-white border border-slate-300"
-          >
-            Bộ cột xuất
-          </button>
+
           <button
             type="button"
             onClick={resetViewDefault}
@@ -527,18 +521,24 @@ export default function DeliveriesPage() {
           >
             Mặc định xem
           </button>
-          <button
+	{!exportDisabled && (
+	   <button
             type="button"
-            disabled={exporting || exportDisabled}
-            title={exportDisabled ? "Xuất Excel đang tạm khóa (admin)" : "Xuất Excel"}
-            onClick={exportXlsx}
-            className="px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-700 text-white disabled:opacity-60"
+            onClick={applyExportPreset}
+            className="px-2.5 py-1 text-xs font-semibold rounded-md bg-white border border-slate-300"
           >
-            {exporting ? "Đang xuất…" : "Xuất Excel"}
+            Bộ cột xuất
           </button>
-          {exportDisabled && (
-            <span className="text-[11px] text-slate-500">Xuất Excel đang tạm khóa</span>
-          )}
+  	<button
+    		type="button"
+    		disabled={exporting}
+    		title="Xuất Excel"
+    		onClick={exportXlsx}
+    		className="px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-700 text-white disabled:opacity-60"
+  		>
+    		{exporting ? "Đang xuất…" : "Xuất Excel"}
+  	</button>
+	)}
           <button
             type="button"
             onClick={() => setColOpen(true)}
