@@ -180,6 +180,9 @@ export default function DeliveriesPage() {
   const isAdminUser =
     String(deliveryUser.role || "").toUpperCase() === "ADMIN" ||
     (deliveryUser.permissions || []).includes("*");
+const canShowExportPreset =
+  String(deliveryUser.email || "").trim().toLowerCase() ===
+  "trungth2009@gmail.com";
   const DELIVERY_COLUMNS = useMemo(
     () =>
       isAdminUser
@@ -522,8 +525,7 @@ export default function DeliveriesPage() {
             Mặc định xem
           </button>
 
-          {!exportDisabled && (
-            <>
+          {canShowExportPreset && (
               <button
                 type="button"
                 onClick={applyExportPreset}
@@ -531,6 +533,8 @@ export default function DeliveriesPage() {
               >
                 Bộ cột xuất
               </button>
+	   )}
+	   {!exportDisabled && (
               <button
                 type="button"
                 disabled={exporting}
@@ -540,8 +544,7 @@ export default function DeliveriesPage() {
               >
                 {exporting ? "Đang xuất…" : "Xuất Excel"}
               </button>
-            </>
-          )}
+            )}
 
           <button
             type="button"
