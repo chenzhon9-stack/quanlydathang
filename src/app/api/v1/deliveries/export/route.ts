@@ -3,6 +3,7 @@ import { getCurrentUser, resolveScope } from "@/lib/auth";
 import { DeliveryService } from "@/services/delivery.service";
 import { success, error, jsonResponse } from "@/lib/api";
 import { isDeliveryExportDisabled } from "@/lib/system-flags";
+import { isExportOwner } from "@/lib/export-owner";
 
 export const maxDuration = 60;
 
@@ -17,6 +18,14 @@ export async function GET(req: NextRequest) {
     const user = getCurrentUser(token);
     if (!user)
       return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+
+    // Chỉ tài khoản EXPORT_OWNER_EMAIL được xuất — chặn thật ở API, không chỉ ẩn nút
+    if (!isExportOwner(user.email)) {
+      return jsonResponse(
+        error("DELIVERY_EXPORT_FORBIDDEN", "Bạn không có quyền xuất Excel tab Giao hàng."),
+        403
+      );
+    }
 
     // Cờ admin (System_Config: DISABLE_DELIVERY_EXPORT) — chặn TRƯỚC khi đọc sheet để không tốn quota/CPU
     if (await isDeliveryExportDisabled()) {

@@ -8,6 +8,7 @@ import {
   updateGasSystemProperty,
 } from "@/services/admin-system.service";
 import { currentYearVN } from "@/lib/sheets/date";
+import { isExportOwner } from "@/lib/export-owner";
 
 /**
  * GET  /api/v1/admin/system/properties?year=
@@ -32,6 +33,12 @@ export async function GET(req: NextRequest) {
       new URL(req.url).searchParams.get("year") || currentYearVN()
     );
     const data = await listSystemProperties(year, gate.user!.email);
+    // Cờ DISABLE_DELIVERY_EXPORT chỉ tài khoản xuất Excel mới thấy trong danh sách Properties
+    if (!isExportOwner(gate.user!.email)) {
+      data.items = data.items.filter(
+        (it) => String(it.key || "").toUpperCase() !== "DISABLE_DELIVERY_EXPORT"
+      );
+    }
     return jsonResponse(success(data));
   } catch (e) {
     console.error("[admin/system/properties GET]", e);

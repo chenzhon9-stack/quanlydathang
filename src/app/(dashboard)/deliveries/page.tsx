@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ACTION, clientHasAny, readClientUser } from "@/lib/nav-access";
+import { isExportOwner } from "@/lib/export-owner";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -180,9 +181,8 @@ export default function DeliveriesPage() {
   const isAdminUser =
     String(deliveryUser.role || "").toUpperCase() === "ADMIN" ||
     (deliveryUser.permissions || []).includes("*");
-const canShowExportPreset =
-  String(deliveryUser.email || "").trim().toLowerCase() ===
-  "trungth2009@gmail.com";
+  // Chỉ tài khoản EXPORT_OWNER_EMAIL thấy "Bộ cột xuất" và nút "Xuất Excel" (API cũng chặn)
+  const canShowExportPreset = isExportOwner(deliveryUser.email);
   const DELIVERY_COLUMNS = useMemo(
     () =>
       isAdminUser
@@ -534,7 +534,7 @@ const canShowExportPreset =
                 Bộ cột xuất
               </button>
 	   )}
-	   {!exportDisabled && (
+	   {canShowExportPreset && !exportDisabled && (
               <button
                 type="button"
                 disabled={exporting}

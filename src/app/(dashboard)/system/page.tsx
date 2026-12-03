@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { currentYearVN } from "@/lib/sheets/date";
+import { readClientUser } from "@/lib/nav-access";
+import { isExportOwner } from "@/lib/export-owner";
 
 type Stats = {
   year: number;
@@ -110,6 +112,11 @@ function authHeaders(): HeadersInit {
 
 export default function SystemPage() {
   const [year, setYear] = useState(currentYearVN());
+  // Đọc sau khi mount (localStorage) để không lệch HTML server/client
+  const [canExportOwner, setCanExportOwner] = useState(false);
+  useEffect(() => {
+    setCanExportOwner(isExportOwner(readClientUser().email));
+  }, []);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -474,7 +481,8 @@ export default function SystemPage() {
       </section>
 
 
-      {/* Công tắc: chặn xuất Excel tab Giao hàng (tiết kiệm CPU/timeout Vercel) */}
+      {/* Công tắc: chặn xuất Excel tab Giao hàng (tiết kiệm CPU/timeout Vercel) — chỉ EXPORT_OWNER_EMAIL thấy */}
+      {canExportOwner && (
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -496,6 +504,7 @@ export default function SystemPage() {
           </button>
         </div>
       </section>
+      )}
 
       {/* Properties — parity GAS getSystemProperties / updateSystemProperty */}
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

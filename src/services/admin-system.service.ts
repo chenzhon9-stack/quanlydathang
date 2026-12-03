@@ -35,6 +35,7 @@ import { isStandardGhId } from "@/lib/sheets/counter";
 import type { UserContext } from "@/types";
 import { postGasWebhook, gasWebhookUrl } from "@/lib/gas-webhook";
 import { FLAG_DISABLE_DELIVERY_EXPORT, invalidateSystemFlagsCache } from "@/lib/system-flags";
+import { isExportOwner } from "@/lib/export-owner";
 
 // ─── helpers ────────────────────────────────────────────────
 
@@ -1178,6 +1179,9 @@ export async function upsertSystemProperty(
 
   // Cờ vận hành: chỉ nhận TRUE/FALSE (hoặc 1/0), chuẩn hóa về TRUE/FALSE
   if (key.toUpperCase() === FLAG_DISABLE_DELIVERY_EXPORT) {
+    if (!isExportOwner(user.email)) {
+      throw { code: "FORBIDDEN", message: "Chỉ tài khoản được phân quyền xuất Excel mới đổi được cờ này" };
+    }
     const v = value.trim().toUpperCase();
     if (!["TRUE", "FALSE", "1", "0"].includes(v)) {
       throw { code: "VALIDATION", message: `${FLAG_DISABLE_DELIVERY_EXPORT} chỉ nhận TRUE hoặc FALSE` };
@@ -1252,6 +1256,9 @@ export async function deleteSystemProperty(
       code: "VALIDATION",
       message: "Không xóa biến môi trường Vercel từ đây",
     };
+  }
+  if (k.toUpperCase() === FLAG_DISABLE_DELIVERY_EXPORT && !isExportOwner(user.email)) {
+    throw { code: "FORBIDDEN", message: "Chỉ tài khoản được phân quyền xuất Excel mới xóa được cờ này" };
   }
   await ensureSystemConfigSheet(year);
   const rows = await readSheetAsObjects(SHEETS.SYS_CONFIG, {
