@@ -9,6 +9,7 @@ import {
 } from "@/services/admin-system.service";
 import { currentYearVN } from "@/lib/sheets/date";
 import { isExportOwner } from "@/lib/export-owner";
+import { evaluateAuthConfig } from "@/lib/env";
 
 /**
  * GET  /api/v1/admin/system/properties?year=
@@ -39,7 +40,10 @@ export async function GET(req: NextRequest) {
         (it) => String(it.key || "").toUpperCase() !== "DISABLE_DELIVERY_EXPORT"
       );
     }
-    return jsonResponse(success(data));
+    // configIssues: chỉ mã + mô tả (không có giá trị bí mật) để admin thấy cấu hình xác thực sai
+    return jsonResponse(
+      success({ ...data, configIssues: evaluateAuthConfig(process.env) })
+    );
   } catch (e) {
     console.error("[admin/system/properties GET]", e);
     return jsonResponse(error("INTERNAL", "Lỗi tải properties"), 500);

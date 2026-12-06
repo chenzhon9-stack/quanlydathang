@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { requireAdminVerified } from "@/lib/auth";
+import { isDebugRoutesEnabled } from "@/lib/env";
 import {
   isSheetsConfigured,
   getSpreadsheetId,
@@ -33,6 +34,10 @@ const PROBE = [
  * GET /api/v1/debug/sheets — chẩn đoán kết nối + đếm dòng sheet nghiệp vụ
  */
 export async function GET(req: NextRequest) {
+  // Production: route debug mặc định TẮT (đặt ENABLE_DEBUG_ROUTES=1 khi cần chẩn đoán, xong thì gỡ).
+  if (!isDebugRoutesEnabled()) {
+    return jsonResponse(error("NOT_FOUND", "Not found"), 404);
+  }
   try {
     const gate = await requireAdminVerified(req);
     if (gate.error) {

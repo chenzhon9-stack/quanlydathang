@@ -5,6 +5,7 @@ import { normalizeRole, permissionsForRole, resolvePermissionsFromSheets } from 
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
+import { getAuthSalt as envAuthSalt, warnAuthConfigOnce } from "@/lib/env";
 /** Email bị cấm truy cập ứng dụng (đăng ký, đăng nhập và xác thực session). */
 const BLOCKED_AUTH_EMAILS = new Set([
   "dvviethai@gmail.com",
@@ -269,13 +270,7 @@ function isActiveUser(row: Record<string, string>): boolean {
  * salt = SECRET_SALT | SALT | SPREADSHEET_ID (Script Properties)
  */
 function getAuthSalt(): string {
-  return (
-    process.env.SECRET_SALT ||
-    process.env.GOOGLE_AUTH_SALT ||
-    process.env.SALT ||
-    process.env.GOOGLE_SHEETS_SPREADSHEET_ID ||
-    ""
-  );
+  return envAuthSalt();
 }
 
 /** Giống Utilities.computeDigest SHA_256 → hex lowercase từng byte */
@@ -395,16 +390,8 @@ async function loginFromSheet(
       return { user: null, reason: "PASSWORD_EMPTY_ON_SHEET" };
     }
     if (!passwordMatches(sheetPass, email, password)) {
-      console.info(
-        "[Auth] password mismatch",
-        email,
-        "sheetPassLen=",
-        sheetPass.length,
-        "v21hashPrefix=",
-        hashPasswordV21(email, password).slice(0, 8),
-        "saltLen=",
-        getAuthSalt().length
-      );
+      // Không log độ dài mật khẩu / tiền tố hash / độ dài salt: giúp kẻ đọc log dò hash.
+      console.info("[Auth] password mismatch", email);
       return { user: null, reason: "PASSWORD_MISMATCH" };
     }
     const user = userFromSheetRow(row);
@@ -458,6 +445,7 @@ export async function login(
   email: string,
   password: string
 ): Promise<{ user: UserContext; token: string } | null> {
+  warnAuthConfigOnce();
   const emailLc = String(email).toLowerCase().trim();
   const pass = String(password);
 

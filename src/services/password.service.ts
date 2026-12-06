@@ -14,6 +14,7 @@ import {
 } from "@/lib/sheets/dal";
 import { writeAudit } from "@/lib/sheets/audit";
 import { invalidateUserRowCache, isBlockedAuthEmail } from "@/lib/auth";
+import { getAuthSalt as envAuthSalt } from "@/lib/env";
 
 const OTP_TTL_MS = 15 * 60 * 1000;
 const PURPOSE_RESET = "reset_password";
@@ -78,12 +79,7 @@ async function checkOtpRateLimitSheet(email: string): Promise<string | null> {
 }
 
 function hashPasswordV21(email: string, plain: string): string {
-  const salt =
-    process.env.SECRET_SALT ||
-    process.env.GOOGLE_AUTH_SALT ||
-    process.env.SALT ||
-    process.env.GOOGLE_SHEETS_SPREADSHEET_ID ||
-    "";
+  const salt = envAuthSalt();
   const raw = `${String(email).toLowerCase().trim()}:${String(plain)}:${salt}`;
   return createHash("sha256").update(raw, "utf8").digest("hex");
 }
@@ -180,10 +176,17 @@ async function deliverOtpMail(
     }
   }
 
-  // 3) Dev fallback — chỉ log (không lộ OTP ra client)
-  console.info(
-    `[password] OTP ${purpose} for ${email}: ${otp} (TTL 15m) — cấu hình SMTP_* hoặc GAS sendOtp`
-  );
+  // 3) Dev fallback — chỉ log (không lộ OTP ra client).
+  // Production: KHÔNG ghi OTP vào log (log Vercel đọc được bởi nhiều người).
+  if (process.env.NODE_ENV === "production") {
+    console.warn(
+      `[password] Chưa gửi được OTP ${purpose} tới ${email}: cấu hình SMTP_* hoặc GAS sendOtp (OTP không được ghi vào log).`
+    );
+  } else {
+    console.info(
+      `[password] OTP ${purpose} for ${email}: ${otp} (TTL 15m) — cấu hình SMTP_* hoặc GAS sendOtp`
+    );
+  }
   return { ok: true, via: "sheet_log" };
 }
 
