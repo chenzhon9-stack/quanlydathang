@@ -1,16 +1,15 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, resolveScope } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { resolveScope } from "@/lib/auth";
 import { PlanningService } from "@/services/planning.service";
 import { success, error, jsonResponse } from "@/lib/api";
 
 /** GET /api/v1/planning — listPlans */
 export async function GET(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { searchParams } = new URL(req.url);
     const filter = {
@@ -45,11 +44,9 @@ export async function GET(req: NextRequest) {
 /** POST /api/v1/planning — createPlan (PLAN_UPDATE) */
 export async function POST(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const body = await req.json();
     const result = await PlanningService.createPlan(body || {}, user);
