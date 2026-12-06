@@ -6,6 +6,15 @@ import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
 import { getAuthSalt as envAuthSalt, warnAuthConfigOnce } from "@/lib/env";
+import {
+  bearerFromHeader,
+  decideOnVerifyError,
+  modeForMethod,
+  readGraceMs,
+  sessionFailure,
+  type SessionFailCode,
+  type SessionMode,
+} from "@/lib/session-policy";
 /** Email bị cấm truy cập ứng dụng (đăng ký, đăng nhập và xác thực session). */
 const BLOCKED_AUTH_EMAILS = new Set([
   "dvviethai@gmail.com",
@@ -334,6 +343,9 @@ async function findUserRow(
 
   // Chuẩn V21: chỉ sheet User (SHEETS.USER). Legacy tên chỉ fallback nếu tab chuẩn lỗi.
   const candidates = [SHEETS.USER, "Users", "USER", "TaiKhoan"];
+  // Phân biệt "không có user" (trả null) với "không đọc được Sheets" (ném lỗi): trước đây lỗi Sheets
+  // bị nuốt và trả null, khiến route verified trả 401 và giao diện đăng xuất người dùng oan.
+  let unavailable: unknown = null;
   for (const name of candidates) {
     try {
       const rows = await readSheetAsObjects(name, {});
@@ -353,7 +365,11 @@ async function findUserRow(
       if (name === SHEETS.USER) break;
     } catch (e) {
       console.info(`[Auth] skip sheet ${name}:`, (e as Error)?.message || e);
+      if (name === SHEETS.USER) unavailable = e;
     }
+  }
+  if (unavailable) {
+    throw unavailable instanceof Error ? unavailable : new Error(String(unavailable));
   }
   return null;
 }
@@ -540,80 +556,137 @@ export function getCurrentUser(token: string | null): UserContext | null {
   return user;
 }
 
-/**
- * V21.06 Session Manager (tinh thần):
- * - User Locked / HoatDong=false → token vô hiệu
- * - Đổi mật khẩu (Password cell đổi) → sv mismatch → vô hiệu
- * Mock token (sv=mock) bỏ qua check Sheet.
- */
-export async function getCurrentUserVerified(
-  token: string | null
-): Promise<UserContext | null> {
-  const payload = parseTokenPayload(token);
-  if (!payload) return null;
+const PASSWORD_KEYS = ["Password", "MatKhau", "Mật khẩu", "password", "Pass", "MK"];
 
-  const base = getCurrentUser(token);
-  if (!base) return null;
-
-  // Mock chỉ khi allowMockLogin
-  if (payload.sv === "mock") {
-    if (!allowMockLogin()) return null;
-    return base;
+/** Dòng User còn hợp lệ với token không (trạng thái + fingerprint mật khẩu)? */
+function sessionRowStatus(
+  payload: TokenPayload,
+  row: Record<string, string>,
+  email: string
+): "ok" | "revoked" {
+  const status = checkUserStatus(row);
+  if (!status.ok) {
+    console.info("[Auth] session revoked (status)", email, status.reason);
+    return "revoked";
   }
-  if (!isSheetsConfigured()) return base;
+  const nowSv = passwordFingerprint(pick(row, PASSWORD_KEYS));
+  // Token cũ không có sv → cho qua 1 lần (tương thích), khuyến nghị login lại sau
+  if (payload.sv && payload.sv !== "0" && payload.sv !== nowSv) {
+    console.info("[Auth] session revoked (password changed)", email);
+    return "revoked";
+  }
+  return "ok";
+}
 
+/**
+ * Làm mới role / roles / permissions / quản lý / họ tên từ Sheet (User + UserRoles + RolePermissions)
+ * thay vì tin vào bản nhúng trong token (hết hạn sau 8 giờ) → đổi quyền có hiệu lực trong khoảng
+ * cache (~30–60 giây). Tắt bằng AUTH_REFRESH_ROLES=0. Lỗi → giữ nguyên quyền trong token.
+ */
+async function refreshUserContext(
+  base: UserContext,
+  row: Record<string, string>
+): Promise<UserContext> {
+  if (String(process.env.AUTH_REFRESH_ROLES || "").trim() === "0") return base;
   try {
-    const found = await findUserRow(base.email.toLowerCase());
-    if (!found) return null;
-    const status = checkUserStatus(found.row);
-    if (!status.ok) {
-      console.info(
-        "[Auth] session revoked (status)",
-        base.email,
-        status.reason
-      );
-      return null;
-    }
-    const sheetPass = pick(found.row, [
-      "Password",
-      "MatKhau",
-      "Mật khẩu",
-      "password",
-      "Pass",
-      "MK",
-    ]);
-    const nowSv = passwordFingerprint(sheetPass);
-    // Token cũ không có sv → cho qua 1 lần (tương thích), khuyến nghị login lại sau
-    if (payload.sv && payload.sv !== "0" && payload.sv !== nowSv) {
-      console.info("[Auth] session revoked (password changed)", base.email);
-      return null;
-    }
-    return base;
+    const fromRow = userFromSheetRow(row);
+    if (!fromRow) return base;
+    const rbac = await resolvePermissionsFromSheets(fromRow.email, fromRow.role);
+    return {
+      ...base,
+      hoTen: fromRow.hoTen,
+      quanly: fromRow.quanly,
+      role: rbac.role,
+      roles: rbac.roles,
+      permissions: rbac.permissions,
+    };
   } catch (e) {
-    // Sheets lỗi: dùng cache stale ≤60s nếu có; không thì cho qua JWT (nội bộ)
-    const stale = userRowCache.get(base.email.toLowerCase());
-    const graceMs = 60_000;
-    if (stale && stale.exp + graceMs > Date.now()) {
-      const status = checkUserStatus(stale.row);
-      if (!status.ok) return null;
-      const sheetPass = pick(stale.row, ["Password", "MatKhau", "password"]);
-      const nowSv = passwordFingerprint(sheetPass);
-      if (payload.sv && payload.sv !== "0" && payload.sv !== nowSv) return null;
-      console.warn("[Auth] verify sheet error — use stale cache", base.email);
-      return base;
-    }
-    console.warn("[Auth] verify session sheet error — allow token", e);
+    console.warn("[Auth] refresh roles failed — keep token claims", e);
     return base;
   }
 }
 
-/** Helper route: Bearer → user đã verify Sheet (null nếu revoke). */
-export async function requireVerifiedUser(
-  req: { headers: { get(name: string): string | null } }
+export type SessionCheck =
+  | { ok: true; user: UserContext; stale?: boolean }
+  | { ok: false; code: SessionFailCode };
+
+/**
+ * V21.06 Session Manager + chính sách lỗi Sheets (xem session-policy.ts):
+ * - User Locked / HoatDong=false → SESSION_REVOKED
+ * - Đổi mật khẩu (fingerprint sv đổi) → SESSION_REVOKED
+ * - Không đọc được sheet User: write → AUTH_UNAVAILABLE; read → dùng cache ≤ grace hoặc AUTH_UNAVAILABLE
+ * Mock token (sv=mock) bỏ qua check Sheet.
+ */
+export async function verifySession(
+  token: string | null,
+  mode: SessionMode
+): Promise<SessionCheck> {
+  const payload = parseTokenPayload(token);
+  if (!payload) return { ok: false, code: "AUTH_REQUIRED" };
+
+  const base = getCurrentUser(token);
+  if (!base) return { ok: false, code: "SESSION_REVOKED" };
+
+  if (payload.sv === "mock") {
+    return allowMockLogin()
+      ? { ok: true, user: base }
+      : { ok: false, code: "SESSION_REVOKED" };
+  }
+  if (!isSheetsConfigured()) return { ok: true, user: base };
+
+  const emailLc = base.email.toLowerCase();
+  try {
+    const found = await findUserRow(emailLc);
+    if (!found) return { ok: false, code: "SESSION_REVOKED" };
+    if (sessionRowStatus(payload, found.row, base.email) !== "ok") {
+      return { ok: false, code: "SESSION_REVOKED" };
+    }
+    return { ok: true, user: await refreshUserContext(base, found.row) };
+  } catch (e) {
+    const stale = userRowCache.get(emailLc);
+    const staleSince = stale ? Date.now() - stale.exp : null;
+    const decision = decideOnVerifyError(
+      mode,
+      staleSince,
+      readGraceMs(process.env.AUTH_READ_STALE_GRACE_MS)
+    );
+    if (decision === "use_stale" && stale) {
+      if (sessionRowStatus(payload, stale.row, base.email) !== "ok") {
+        return { ok: false, code: "SESSION_REVOKED" };
+      }
+      console.warn("[Auth] verify sheet error — use stale cache", base.email, mode);
+      return { ok: true, user: base, stale: true };
+    }
+    if (decision === "allow_token") {
+      console.warn("[Auth] verify session sheet error — allow token", mode, e);
+      return { ok: true, user: base, stale: true };
+    }
+    console.warn("[Auth] verify session unavailable — deny", mode, base.email, e);
+    return { ok: false, code: "AUTH_UNAVAILABLE" };
+  }
+}
+
+/**
+ * Giữ cho các nơi gọi cũ (vd /auth/me): chế độ "legacy" — Sheets lỗi thì dùng cache ≤ 60 giây,
+ * không có thì cho qua theo chữ ký token. Route mới dùng requireAuth (auth-guard.ts).
+ */
+export async function getCurrentUserVerified(
+  token: string | null
 ): Promise<UserContext | null> {
-  const token =
-    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || null;
-  return getCurrentUserVerified(token);
+  const r = await verifySession(token, "legacy");
+  return r.ok ? r.user : null;
+}
+
+type HeaderReq = { headers: { get(name: string): string | null }; method?: string };
+
+/** Authorization: Bearer <token> (neo đầu chuỗi, không phân biệt hoa thường). */
+export function getBearerToken(req: HeaderReq): string | null {
+  return bearerFromHeader(req.headers.get("authorization"));
+}
+
+/** Helper route (legacy): Bearer → user đã verify Sheet (null nếu revoke). */
+export async function requireVerifiedUser(req: HeaderReq): Promise<UserContext | null> {
+  return getCurrentUserVerified(getBearerToken(req));
 }
 
 /** Role ADMIN (case-insensitive) hoặc permission `*`. */
@@ -626,34 +699,23 @@ export function isAdminRole(user: UserContext | null | undefined): boolean {
 
 /**
  * Admin gate chuẩn: verified session + isAdminRole.
- * Dùng cho /admin/*, /debug/*, PATCH users.
+ * Dùng cho /admin/*, /debug/*, PATCH users. Chế độ verify suy ra từ method (GET = read, còn lại = write).
  */
 export async function requireAdminVerified(
-  req: { headers: { get(name: string): string | null } }
+  req: HeaderReq
 ): Promise<
   | { user: UserContext; error?: undefined }
   | { user?: undefined; error: { code: string; message: string; status: number } }
 > {
-  const user = await requireVerifiedUser(req);
-  if (!user) {
-    return {
-      error: {
-        code: "SESSION_REVOKED",
-        message: "Phiên hết hạn hoặc tài khoản đã khóa / đổi mật khẩu",
-        status: 401,
-      },
-    };
+  const check = await verifySession(getBearerToken(req), modeForMethod(req.method));
+  if (!check.ok) {
+    const f = sessionFailure(check.code);
+    return { error: { code: f.code, message: f.message, status: f.status } };
   }
-  if (!isAdminRole(user)) {
-    return {
-      error: {
-        code: "PERMISSION_DENIED",
-        message: "Chỉ ADMIN",
-        status: 403,
-      },
-    };
+  if (!isAdminRole(check.user)) {
+    return { error: { code: "PERMISSION_DENIED", message: "Chỉ ADMIN", status: 403 } };
   }
-  return { user };
+  return { user: check.user };
 }
 
 
