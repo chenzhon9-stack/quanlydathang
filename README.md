@@ -1,60 +1,72 @@
 # Quản lý Đặt hàng (quanlydathang)
 
-Next.js / Vercel + Google Sheets (Data Store). Kiến trúc V21 → Strangler.
+Next.js 15 (App Router) chạy trên Vercel, dùng Google Sheets làm cơ sở dữ liệu qua Service Account.
+Kiến trúc V21 → Strangler: giao diện và API mới, dữ liệu và một phần xử lý (gửi mail, PDF) vẫn dùng chung với hệ thống GAS.
 
-## Phase hiện tại
+## Kiến trúc
 
-- UI: sidebar desktop, card mobile (Đơn / Chi tiết / Giao / KH), bảng desktop
-- Auth mock
-- **Report read**: Google Sheets nếu có env Service Account; không thì fallback mock
-
-## Env (bắt buộc để đọc Sheet thật)
-
-Tạo `.env.local` (local) hoặc Environment Variables trên Vercel:
-
-```env
-GOOGLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+```
+UI (src/app, src/components)
+  → API route (src/app/api/v1/**)         xác thực + phân quyền
+    → Service (src/services)              nghiệp vụ
+      → Repository / Mapper               đọc và chuẩn hóa dữ liệu
+        → Sheets DAL (src/lib/sheets)     đọc/ghi, cache, khóa ghi, bộ đếm mã
+          → Google Sheets
 ```
 
-- `GOOGLE_PRIVATE_KEY`: copy từ file JSON Service Account, giữ `\n`.
-- Spreadsheet phải **share Editor** cho email Service Account.
-- Scope API hiện tại: **readonly**.
+- Xác thực: token ký HMAC (`vh2.<payload>.<chữ ký>`, hiệu lực 8 giờ), lưu ở trình duyệt, gửi qua header `Authorization: Bearer`.
+- Mật khẩu: định dạng V21 (SHA-256 `email:mật khẩu:salt`), dùng chung sheet `User` với GAS.
+- Phân quyền: vai trò + quyền đọc từ các tab `Roles`, `Permissions`, `RolePermissions`, `UserRoles`; phạm vi dữ liệu theo vai trò (`src/lib/scope.ts`).
+- Ghi Sheets dùng `USER_ENTERED`; chuỗi tự do được chống formula injection (`src/lib/sheets/formula-guard.ts`).
+- Service Account có quyền **đọc và ghi** (`spreadsheets`).
 
-### Tên tab Sheet (có thể sửa trong `src/repositories/report.repository.ts`)
+## Biến môi trường
 
-| Key | Tên tab mặc định |
-|-----|------------------|
-| details | DonHang_Chitiet |
-| deliveries | Chitiet_Giaohang |
-| plans | KHSANLUONG |
-| payables | NCC_CongNo |
-| opening | NCC_DuDauNam |
+Xem `.env.example` (có chú thích từng biến). Bắt buộc trên production:
+
+| Biến | Ý nghĩa |
+|---|---|
+| `GOOGLE_SHEETS_SPREADSHEET_ID` (hoặc `_<năm>`) | Spreadsheet dữ liệu |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` | Service Account |
+| `AUTH_SECRET` | Khóa ký phiên, >= 32 ký tự ngẫu nhiên |
+| `SECRET_SALT` | Salt mật khẩu, **phải trùng GAS** (xem cảnh báo dưới) |
+
+Tùy chọn: `GAS_SEND_ORDER_URL`, `WEBHOOK_SECRET`, `SMTP_*`, `NEXT_PUBLIC_EXPORT_OWNER_EMAIL`, `ENABLE_DEBUG_ROUTES`, `SHEET_CACHE_TTL_MS`.
+
+Cấu hình xác thực sai trên production được ghi log một lần khi có đăng nhập (`[Config] ...`) và hiện ở
+`GET /api/v1/admin/system/properties` (trường `configIssues`, chỉ admin).
+
+### Cảnh báo về salt mật khẩu
+
+Hash mật khẩu trong sheet `User` do **cả GAS lẫn Vercel** tạo và kiểm tra. **Không đổi `SECRET_SALT`** nếu chưa có kế hoạch
+đặt lại mật khẩu cho toàn bộ người dùng: đổi một phía là mọi người không đăng nhập được. Nếu chưa đặt biến này, app dùng
+`GOOGLE_SHEETS_SPREADSHEET_ID` làm salt (giống GAS khi chưa có Script Property).
+
+## Route chẩn đoán
+
+`/api/v1/debug/*` (sheets, sheet-cache, send-env) chỉ chạy khi không phải production, hoặc khi đặt `ENABLE_DEBUG_ROUTES=1`.
+Production mặc định trả 404. Bật tạm khi cần chẩn đoán, xong thì gỡ biến và redeploy.
 
 ## Chạy local
 
 ```bash
 npm install
+cp .env.example .env.local   # điền giá trị thật
 npm run dev
 ```
 
+Không có Service Account: app dùng dữ liệu mẫu (`src/mocks`) và tài khoản mock chỉ khi `NODE_ENV !== production`.
 
-## Deploy Vercel
+## Kiểm thử và công cụ
 
-1. Push GitHub
-2. Vercel → Project → Settings → Environment Variables (4 biến trên)
-3. Redeploy
-
-## Kiến trúc
-
-```
-API → Auth → ReportService → ReportRepository → Mapper → GoogleSheetsDAL → Sheets
-                                         ↘ mock (nếu thiếu env)
+```bash
+npm run test:unit        # test thuần (Node >= 22.18), thư mục tests/
+npm run audit:formula    # quét CHỈ ĐỌC: ô công thức trong dữ liệu cũ (cần biến môi trường Sheets)
+npm run build
 ```
 
+## Triển khai (Vercel)
 
-## Order read (Phase B)
-
-- `GET /api/v1/orders` đọc sheet tab **`DonHang`** khi có Service Account env.
-- Mapper: `MaDon`, `NgayDatHang`, `MaNCC`, `TenNCC`, `LanGui`, `TrangThaiDon`, `TongSoChitiet`, `ChitietHuy`, `FileDonhang`, `ChoGuiMail`, `timeGuimail`, `GuiLaimail`, `User`.
-- Tab sheet khác tên → sửa `SHEET_ORDERS` trong `src/repositories/order.repository.ts`.
-- Lỗi đọc / thiếu env → fallback mock (app không sập).
+1. Đặt các biến môi trường ở trên (Settings → Environment Variables).
+2. Push lên GitHub, Vercel tự build và deploy.
+3. Sau khi đổi biến `NEXT_PUBLIC_*` phải redeploy (giá trị được nhúng lúc build).

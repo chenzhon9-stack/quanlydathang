@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { requireAdminVerified } from "@/lib/auth";
+import { isDebugRoutesEnabled } from "@/lib/env";
 import { success, error, jsonResponse } from "@/lib/api";
 import { gasWebhookUrl, gasWebhookSecret } from "@/lib/gas-webhook";
 
@@ -40,6 +41,10 @@ function maskEmail(s: string): string {
  * Admin-only: kiểm tra env phục vụ gửi đơn (GAS webhook, SMTP) — giá trị đã mask.
  */
 export async function GET(req: NextRequest) {
+  // Production: route debug mặc định TẮT (đặt ENABLE_DEBUG_ROUTES=1 khi cần chẩn đoán, xong thì gỡ).
+  if (!isDebugRoutesEnabled()) {
+    return jsonResponse(error("NOT_FOUND", "Not found"), 404);
+  }
   try {
     const gate = await requireAdminVerified(req);
     if (gate.error) {

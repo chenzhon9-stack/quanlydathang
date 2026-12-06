@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { requireAdminVerified } from "@/lib/auth";
+import { isDebugRoutesEnabled } from "@/lib/env";
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
@@ -18,6 +19,10 @@ import { currentYearVN } from "@/lib/sheets/date";
  * Chỉ Admin (session verified).
  */
 export async function GET(req: NextRequest) {
+  // Production: route debug mặc định TẮT (đặt ENABLE_DEBUG_ROUTES=1 khi cần chẩn đoán, xong thì gỡ).
+  if (!isDebugRoutesEnabled()) {
+    return jsonResponse(error("NOT_FOUND", "Not found"), 404);
+  }
   try {
     const gate = await requireAdminVerified(req);
     if (gate.error) {
