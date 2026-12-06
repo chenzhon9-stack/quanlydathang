@@ -1,6 +1,7 @@
 import { isSheetDateEndField, isSheetDateOnlyField, toSheetSerialDate, toSheetSerialDateTime, toSheetSerialEndOfDay, ymdDate } from "./date";
 import { getSheetsClient, getSpreadsheetId } from "./client";
 import { assertSheetWritable } from "./freeze";
+import { neutralizeFormula } from "./formula-guard";
 import {
   getSheetCache,
   setSheetCache,
@@ -153,7 +154,9 @@ function coerceWriteValue(
     const serial = toSheetSerialDateTime(s);
     return serial === "" ? s : serial;
   }
-  return val;
+  // Chuỗi tự do còn lại: chặn formula injection (USER_ENTERED sẽ thực thi "=...", "+cmd", "@..."),
+  // xem formula-guard.ts. Các nhánh ngày/số ở trên đã trả về trước nên không bị ảnh hưởng.
+  return neutralizeFormula(val);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -432,6 +435,11 @@ export async function updateSheetRowAt(
     if (ci < 0) return;
     row[ci] = coerceWriteValue(field, val as string | number | boolean);
   });
+  // Cả dòng được ghi lại bằng USER_ENTERED: ô văn bản cũ đã được escape (đọc về mất dấu "'")
+  // sẽ bị diễn giải lại thành công thức nếu không escape lần nữa.
+  for (let i = 0; i < row.length; i++) {
+    if (typeof row[i] === "string") row[i] = neutralizeFormula(row[i] as string);
+  }
   await sheets.spreadsheets.values.update({
     spreadsheetId,
     range: `${sheetName}!A${a1Row}`,
