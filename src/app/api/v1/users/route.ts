@@ -1,15 +1,14 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, listUsersFromSheet } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { listUsersFromSheet } from "@/lib/auth";
 import { MOCK_USERS } from "@/mocks/data";
 import { success, error, jsonResponse } from "@/lib/api";
 
 export async function GET(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     if (user.role !== "ADMIN" && !user.permissions.includes("*")) {
       return jsonResponse(error("PERMISSION_DENIED", "Chỉ ADMIN"), 403);
     }

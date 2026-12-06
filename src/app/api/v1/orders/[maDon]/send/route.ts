@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireVerifiedUser } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
 import { OrderService } from "@/services/order.service";
 import { success, error, jsonResponse } from "@/lib/api";
 
@@ -8,14 +8,10 @@ type Ctx = { params: Promise<{ maDon: string }> };
 /** POST /api/v1/orders/:maDon/send — body: { year?, sendAction?, resend? } */
 export async function POST(req: NextRequest, ctx: Ctx) {
   try {
-    // Verified: khóa user / đổi MK → không gửi được (D148+)
-    const user = await requireVerifiedUser(req);
-    if (!user) {
-      return jsonResponse(
-        error("SESSION_REVOKED", "Phiên không hợp lệ hoặc đã bị thu hồi"),
-        401
-      );
-    }
+    // Verified: khóa user / đổi MK → không gửi được (D148+); Sheets lỗi → 503, KHÔNG gửi mail
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     const { maDon } = await ctx.params;
     const orderId = decodeURIComponent(maDon || "");
     let year: number | undefined;

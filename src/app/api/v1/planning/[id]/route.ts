@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, resolveScope } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { resolveScope } from "@/lib/auth";
 import { PlanningService } from "@/services/planning.service";
 import { success, error, jsonResponse } from "@/lib/api";
 
@@ -7,11 +8,9 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, ctx: Ctx) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     const { id } = await ctx.params;
     const year = req.nextUrl.searchParams.get("year")
       ? Number(req.nextUrl.searchParams.get("year"))
@@ -35,11 +34,9 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     const { id } = await ctx.params;
     const body = await req.json();
     const year = body?.year ? Number(body.year) : undefined;
@@ -56,11 +53,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 
 export async function DELETE(req: NextRequest, ctx: Ctx) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     const { id } = await ctx.params;
     const year = req.nextUrl.searchParams.get("year")
       ? Number(req.nextUrl.searchParams.get("year"))

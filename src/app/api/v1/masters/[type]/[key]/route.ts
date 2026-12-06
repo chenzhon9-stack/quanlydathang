@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
 import { getCurrentUserVerified } from "@/lib/auth";
 import { success, error, jsonResponse } from "@/lib/api";
 import { MasterService } from "@/services/master.service";
@@ -11,12 +12,9 @@ type Ctx = { params: Promise<{ type: string; key: string }> };
  */
 export async function PATCH(req: NextRequest, ctx: Ctx) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || null;
-    const user = await getCurrentUserVerified(token);
-    if (!user) {
-      return jsonResponse(error("UNAUTHORIZED", "Chưa đăng nhập"), 401);
-    }
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { type, key: rawKey } = await ctx.params;
     const key = decodeURIComponent(rawKey || "").trim();
@@ -55,12 +53,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 
 export async function DELETE(req: NextRequest, ctx: Ctx) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || null;
-    const user = await getCurrentUserVerified(token);
-    if (!user) {
-      return jsonResponse(error("UNAUTHORIZED", "Chưa đăng nhập"), 401);
-    }
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { type, key: rawKey } = await ctx.params;
     const key = decodeURIComponent(rawKey || "").trim();

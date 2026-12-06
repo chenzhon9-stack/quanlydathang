@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, resolveScope } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { resolveScope } from "@/lib/auth";
 import { ReportService } from "@/services/report.service";
 import { success, error, jsonResponse } from "@/lib/api";
 
@@ -11,11 +12,9 @@ type Ctx = { params: Promise<{ id: string }> };
  */
 export async function GET(req: NextRequest, ctx: Ctx) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { id: raw } = await ctx.params;
     const supplierId = decodeURIComponent(raw);

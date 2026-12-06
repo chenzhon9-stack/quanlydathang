@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+
 import { DeliveryService } from "@/services/delivery.service";
 import { success, error, jsonResponse } from "@/lib/api";
 import { currentYearVN } from "@/lib/sheets/date";
@@ -10,11 +11,9 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function PUT(req: NextRequest, ctx: Ctx) {
   let detailId = "";
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { id } = await ctx.params;
     detailId = decodeURIComponent(id);

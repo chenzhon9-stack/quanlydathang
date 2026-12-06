@@ -15,6 +15,10 @@ UI (src/app, src/components)
 ```
 
 - Xác thực: token ký HMAC (`vh2.<payload>.<chữ ký>`, hiệu lực 8 giờ), lưu ở trình duyệt, gửi qua header `Authorization: Bearer`.
+- Cổng xác thực route API: `requireAuth(req)` (`src/lib/auth-guard.ts`). Luôn đọc sheet User (cache ~30 giây) nên khóa
+  tài khoản / đổi mật khẩu có hiệu lực ngay; role và quyền được làm mới từ Sheet. Khi Google Sheets lỗi: route ghi trả
+  **503 `AUTH_UNAVAILABLE`** (không ghi gì), route đọc dùng cache cũ tối đa 60 giây rồi 503. 503 không làm giao diện đăng xuất.
+- `npm run check:routes` (tự chạy trước `npm run build`) báo lỗi nếu route nào thiếu cổng xác thực hoặc dùng `getCurrentUser()` đồng bộ.
 - Mật khẩu: định dạng V21 (SHA-256 `email:mật khẩu:salt`), dùng chung sheet `User` với GAS.
 - Phân quyền: vai trò + quyền đọc từ các tab `Roles`, `Permissions`, `RolePermissions`, `UserRoles`; phạm vi dữ liệu theo vai trò (`src/lib/scope.ts`).
 - Ghi Sheets dùng `USER_ENTERED`; chuỗi tự do được chống formula injection (`src/lib/sheets/formula-guard.ts`).
@@ -31,7 +35,7 @@ Xem `.env.example` (có chú thích từng biến). Bắt buộc trên productio
 | `AUTH_SECRET` | Khóa ký phiên, >= 32 ký tự ngẫu nhiên |
 | `SECRET_SALT` | Salt mật khẩu, **phải trùng GAS** (xem cảnh báo dưới) |
 
-Tùy chọn: `GAS_SEND_ORDER_URL`, `WEBHOOK_SECRET`, `SMTP_*`, `NEXT_PUBLIC_EXPORT_OWNER_EMAIL`, `ENABLE_DEBUG_ROUTES`, `SHEET_CACHE_TTL_MS`.
+Tùy chọn: `AUTH_READ_STALE_GRACE_MS`, `AUTH_REFRESH_ROLES`, `GAS_SEND_ORDER_URL`, `WEBHOOK_SECRET`, `SMTP_*`, `NEXT_PUBLIC_EXPORT_OWNER_EMAIL`, `ENABLE_DEBUG_ROUTES`, `SHEET_CACHE_TTL_MS`.
 
 Cấu hình xác thực sai trên production được ghi log một lần khi có đăng nhập (`[Config] ...`) và hiện ở
 `GET /api/v1/admin/system/properties` (trường `configIssues`, chỉ admin).
@@ -61,6 +65,7 @@ Không có Service Account: app dùng dữ liệu mẫu (`src/mocks`) và tài k
 
 ```bash
 npm run test:unit        # test thuần (Node >= 22.18), thư mục tests/
+npm run check:routes    # mọi route API phải có requireAuth (chạy tự động trước build)
 npm run audit:formula    # quét CHỈ ĐỌC: ô công thức trong dữ liệu cũ (cần biến môi trường Sheets)
 npm run build
 ```

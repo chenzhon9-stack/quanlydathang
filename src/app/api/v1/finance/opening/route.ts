@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, resolveScope } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { resolveScope } from "@/lib/auth";
 import { FinanceService } from "@/services/finance.service";
 import { success, error, jsonResponse } from "@/lib/api";
 import { currentYearVN } from "@/lib/sheets/date";
@@ -7,11 +8,9 @@ import { currentYearVN } from "@/lib/sheets/date";
 /** GET /api/v1/finance/opening?year=2026 */
 export async function GET(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     const scope = resolveScope(user);
     const year = Number(
       new URL(req.url).searchParams.get("year") || currentYearVN()
@@ -32,11 +31,9 @@ export async function GET(req: NextRequest) {
 /** POST /api/v1/finance/opening — ghi/chốt dư đầu năm */
 export async function POST(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     const body = await req.json().catch(() => ({}));
     const result = await FinanceService.setOpeningBalance(body, user);
     return jsonResponse(success(result));
