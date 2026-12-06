@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, getCurrentUserVerified } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { getCurrentUserVerified } from "@/lib/auth";
 import { success, error, jsonResponse } from "@/lib/api";
 import { MasterService } from "@/services/master.service";
 import { getMasterSchemaPublic, MASTER_TYPES } from "@/lib/master-config";
@@ -10,12 +11,9 @@ import { getMasterSchemaPublic, MASTER_TYPES } from "@/lib/master-config";
  */
 export async function GET(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || null;
-    const user = getCurrentUser(token);
-    if (!user) {
-      return jsonResponse(error("UNAUTHORIZED", "Chưa đăng nhập"), 401);
-    }
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const type = (req.nextUrl.searchParams.get("type") || "NCC").toUpperCase();
     const schemaOnly = req.nextUrl.searchParams.get("schema") === "1";
@@ -48,12 +46,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || null;
-    const user = await getCurrentUserVerified(token);
-    if (!user) {
-      return jsonResponse(error("UNAUTHORIZED", "Chưa đăng nhập"), 401);
-    }
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const body = await req.json().catch(() => ({}));
     const type = String(body.type || "").toUpperCase();

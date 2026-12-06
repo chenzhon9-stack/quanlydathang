@@ -1,16 +1,15 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+
 import { MasterQuickService } from "@/services/master-quick.service";
 import { success, error, jsonResponse } from "@/lib/api";
 
 /** POST /api/v1/masters/quick — thêm nhanh ĐVT | XE (V21 quickAdd*) */
 export async function POST(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const body = await req.json().catch(() => ({}));
     const type = String(body.type || "").toUpperCase();
