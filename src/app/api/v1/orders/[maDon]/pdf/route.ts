@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
 import { getCurrentUserVerified, hasPermission } from "@/lib/auth";
 import { success, error, jsonResponse } from "@/lib/api";
 import { gasCreateOrderPdf } from "@/lib/gas-pdf";
@@ -16,12 +17,9 @@ type Ctx = { params: Promise<{ maDon: string }> };
  */
 export async function POST(req: NextRequest, ctx: Ctx) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || null;
-    const user = await getCurrentUserVerified(token);
-    if (!user) {
-      return jsonResponse(error("UNAUTHORIZED", "Chưa đăng nhập"), 401);
-    }
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
     if (!hasPermission(user, "ORDER_SEND") && !hasPermission(user, "*")) {
       return jsonResponse(
         error("PERMISSION_DENIED", "Không có quyền tạo PDF đơn"),

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, resolveScope } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { resolveScope } from "@/lib/auth";
 import { OrderService } from "@/services/order.service";
 import { success, error, jsonResponse } from "@/lib/api";
 import { currentYearVN } from "@/lib/sheets/date";
@@ -7,11 +8,9 @@ import { currentYearVN } from "@/lib/sheets/date";
 /** GET /api/v1/orders — listOrders */
 export async function GET(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { searchParams } = new URL(req.url);
     const filter = {
@@ -45,11 +44,9 @@ export async function GET(req: NextRequest) {
 /** POST /api/v1/orders — createOrder (V21 saveFullNewOrder) */
 export async function POST(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const body = await req.json().catch(() => ({}));
     const result = await OrderService.createOrder(
