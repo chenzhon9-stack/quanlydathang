@@ -35,7 +35,7 @@ Xem `.env.example` (có chú thích từng biến). Bắt buộc trên productio
 | `AUTH_SECRET` | Khóa ký phiên, >= 32 ký tự ngẫu nhiên |
 | `SECRET_SALT` | Salt mật khẩu, **phải trùng GAS** (xem cảnh báo dưới) |
 
-Tùy chọn: `AUTH_READ_STALE_GRACE_MS`, `AUTH_REFRESH_ROLES`, `GAS_SEND_ORDER_URL`, `WEBHOOK_SECRET`, `SMTP_*`, `NEXT_PUBLIC_EXPORT_OWNER_EMAIL`, `ENABLE_DEBUG_ROUTES`, `SHEET_CACHE_TTL_MS`.
+Tùy chọn: `AUTH_READ_STALE_GRACE_MS`, `AUTH_REFRESH_ROLES`, `GAS_SEND_ORDER_URL`, `WEBHOOK_SECRET`, `SMTP_*`, `NEXT_PUBLIC_EXPORT_OWNER_EMAIL`, `ENABLE_DEBUG_ROUTES`, `BOOTSTRAP_ADMIN_EMAIL`, `SHEET_CACHE_TTL_MS`.
 
 Cấu hình xác thực sai trên production được ghi log một lần khi có đăng nhập (`[Config] ...`) và hiện ở
 `GET /api/v1/admin/system/properties` (trường `configIssues`, chỉ admin).
@@ -49,7 +49,14 @@ Hash mật khẩu trong sheet `User` do **cả GAS lẫn Vercel** tạo và ki�
 ## Route chẩn đoán
 
 `/api/v1/debug/*` (sheets, sheet-cache, send-env) chỉ chạy khi không phải production, hoặc khi đặt `ENABLE_DEBUG_ROUTES=1`.
+
 Production mặc định trả 404. Bật tạm khi cần chẩn đoán, xong thì gỡ biến và redeploy.
+
+## Admin đầu tiên (`BOOTSTRAP_ADMIN_EMAIL`)
+
+Khi sheet `User` **đã có người**, đăng ký mới luôn là `VIEWER` / `Pending` (chờ admin duyệt).
+Khi sheet `User` **trống** (môi trường mới), chỉ email trùng `BOOTSTRAP_ADMIN_EMAIL` được đăng ký và trở thành `ADMIN`;
+biến trống hoặc email khác thì đăng ký bị chặn và log ghi `[register] BOOTSTRAP_BLOCKED`.
 
 ## Chạy local
 
