@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, resolveScope } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { resolveScope } from "@/lib/auth";
 import { success, error, jsonResponse } from "@/lib/api";
 import { ReportBuilderService } from "@/services/report-builder.service";
 import type { ReportType } from "@/lib/reports/dynamic-group";
@@ -10,11 +11,9 @@ const TYPES = Object.keys(REPORT_SCHEMAS) as ReportType[];
 /** GET /api/v1/reports/builder?type=thuc_nhan&fromDate=&toDate=&groupBy=ncc,hangHoa */
 export async function GET(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const sp = req.nextUrl.searchParams;
     const type = (sp.get("type") || "thuc_nhan") as ReportType;

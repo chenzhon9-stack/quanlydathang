@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, resolveScope, hasPermission } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth-guard";
+import { resolveScope, hasPermission } from "@/lib/auth";
 import { success, error, jsonResponse } from "@/lib/api";
 import { ReportBuilderService } from "@/services/report-builder.service";
 import type {
@@ -103,11 +104,9 @@ function round3(n: number) {
 
 export async function GET(req: NextRequest) {
   try {
-    const token =
-      req.headers.get("authorization")?.replace("Bearer ", "") || null;
-    const user = getCurrentUser(token);
-    if (!user)
-      return jsonResponse(error("AUTH_REQUIRED", "Chưa đăng nhập"), 401);
+    const auth = await requireAuth(req);
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const role = String(user.role || "").toUpperCase();
     if (role !== "ADMIN" && role !== "MANAGER" && !hasPermission(user, "*")) {
