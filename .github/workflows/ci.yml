@@ -1,0 +1,70 @@
+# CI: lưới an toàn cho mọi PR và mọi lần push vào main.
+# Không dùng secret, không gọi Google Sheets — chỉ kiểm tra mã nguồn.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Chỉ đọc mã; token mặc định của workflow không có quyền ghi.
+permissions:
+  contents: read
+
+# Push mới vào cùng nhánh/PR thì hủy lần chạy cũ.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Bắt buộc xanh: route nào thiếu cổng xác thực hoặc test hỏng thì chặn.
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Test dùng node --test chạy thẳng file .ts (type stripping) → cần Node >= 22.18.
+          node-version: 22
+          cache: npm
+
+      - name: Cài dependency (đúng theo package-lock.json)
+        run: npm ci
+
+      - name: Kiểm tra route có cổng xác thực (check-routes)
+        run: npm run check:routes
+
+      - name: Unit test
+        run: npm run test:unit
+
+  # Kiểm tra kiểu TypeScript. Ban đầu chỉ CẢNH BÁO (không chặn) vì chưa ai chạy
+  # tsc đầy đủ sau 3 phase đầu. Khi lần chạy này xanh, đặt biến repository
+  # TYPECHECK_BLOCKING=true (Settings → Secrets and variables → Actions → Variables)
+  # để job này trở thành bắt buộc — không cần sửa file.
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: ${{ vars.TYPECHECK_BLOCKING != 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cài dependency
+        run: npm ci
+
+      # next-env.d.ts nằm trong .gitignore (Next tự sinh khi dev/build) nhưng tsconfig
+      # có include nó; thiếu file này tsc có thể báo lỗi giả với import ảnh/CSS.
+      - name: Tạo next-env.d.ts
+        run: |
+          printf '%s\n' '/// <reference types="next" />' '/// <reference types="next/image-types/global" />' > next-env.d.ts
+
+      - name: tsc --noEmit
+        run: npm run typecheck
