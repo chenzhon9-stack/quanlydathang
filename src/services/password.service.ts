@@ -15,6 +15,7 @@ import {
 import { writeAudit } from "@/lib/sheets/audit";
 import { invalidateUserRowCache, isBlockedAuthEmail } from "@/lib/auth";
 import { getAuthSalt as envAuthSalt } from "@/lib/env";
+import { verifyOtpWithAttempts } from "@/services/otp-verify";
 
 const OTP_TTL_MS = 15 * 60 * 1000;
 const PURPOSE_RESET = "reset_password";
@@ -102,12 +103,6 @@ function pick(row: Record<string, unknown>, keys: string[]): string {
     if (v != null && String(v).trim() !== "") return String(v).trim();
   }
   return "";
-}
-
-function isTruthy(v: unknown): boolean {
-  if (v === true || v === 1) return true;
-  const s = String(v ?? "").trim().toLowerCase();
-  return s === "true" || s === "1" || s === "yes" || s === "x";
 }
 
 async function findUserRow(email: string): Promise<Record<string, unknown> | null> {
@@ -296,29 +291,15 @@ export async function resetPasswordWithOtp(input: {
   const strength = passwordStrengthError(newPassword);
   if (strength) return { success: false, error: strength };
 
-  const rows = await readSheetAsObjects(SHEETS.RESET);
-  const candidates = rows
-    .filter((r) => {
-      const e = pick(r, ["Email"]).toLowerCase();
-      const o = pick(r, ["OTP", "Otp"]);
-      const p = pick(r, ["Purpose"]);
-      const used = isTruthy(r.Used);
-      return e === email && o === otp && p === PURPOSE_RESET && !used;
-    })
-    .sort((a, b) => {
-      const ta = Date.parse(pick(a, ["CreatedAt"])) || 0;
-      const tb = Date.parse(pick(b, ["CreatedAt"])) || 0;
-      return tb - ta;
-    });
-
-  if (!candidates.length) {
-    return { success: false, error: "OTP không hợp lệ hoặc đã được sử dụng." };
-  }
-  const record = candidates[0];
-  const expMs = Date.parse(pick(record, ["ExpiredAt"]));
-  if (expMs && expMs < Date.now()) {
-    return { success: false, error: "OTP đã hết hạn. Vui lòng yêu cầu mã mới." };
-  }
+  // Xác minh OTP có đếm lần sai (tối đa 5, giống GAS verifyOtp_); đọc sheet không cache.
+  const v = await verifyOtpWithAttempts({
+    email,
+    purpose: PURPOSE_RESET,
+    otp,
+    expiredMessage: "OTP đã hết hạn. Vui lòng yêu cầu mã mới.",
+  });
+  if (!v.ok) return { success: false, error: v.error };
+  const record = v.record;
 
   const token = pick(record, ["Token"]);
   if (token) {

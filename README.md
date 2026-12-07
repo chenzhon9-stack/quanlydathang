@@ -58,6 +58,13 @@ Khi sheet `User` **đã có người**, đăng ký mới luôn là `VIEWER` / `P
 Khi sheet `User` **trống** (môi trường mới), chỉ email trùng `BOOTSTRAP_ADMIN_EMAIL` được đăng ký và trở thành `ADMIN`;
 biến trống hoặc email khác thì đăng ký bị chặn và log ghi `[register] BOOTSTRAP_BLOCKED`.
 
+## OTP (đếm lần nhập sai)
+
+Đổi mật khẩu và đăng ký xác minh OTP qua `src/services/otp-verify.ts` (quyết định thuần ở `src/lib/otp-attempts.ts`):
+sai **5 lần** trên OTP mới nhất của (email, mục đích) thì khóa — kể cả nhập đúng — cho tới khi xin mã mới (giống GAS `verifyOtp_`).
+Số lần sai lưu ở cột **`Attempts`** của tab `PasswordReset` (thêm tay vào cuối dòng tiêu đề; GAS đọc theo tên header nên không ảnh hưởng).
+Chưa có cột → chỉ đếm trong bộ nhớ từng instance (yếu) và log `OTP_ATTEMPTS_COLUMN_MISSING`. OTP vẫn lưu plaintext vì GAS so sánh trực tiếp.
+
 ## Chạy local
 
 ```bash

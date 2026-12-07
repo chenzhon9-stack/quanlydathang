@@ -7,6 +7,7 @@
  * Purpose OTP = "register"
  */
 import { createHash, randomBytes, randomInt } from "crypto";
+import { verifyOtpWithAttempts } from "@/services/otp-verify";
 import {
   decideRegistration,
   maskEmail,
@@ -406,35 +407,15 @@ export async function verifyRegisterOtp(input: {
     return { success: false, error: "Email đã tồn tại." };
   }
 
-  const rows = await readSheetAsObjects(SHEETS.RESET);
-  const candidates = rows
-    .filter((r) => {
-      if (pick(r, ["Email"]).toLowerCase() !== email) return false;
-      if (pick(r, ["Purpose"]) !== PURPOSE_REGISTER) return false;
-      if (pick(r, ["OTP", "Otp"]) !== otp) return false;
-      if (isTruthy(r.Used)) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      const ta = Date.parse(pick(a, ["CreatedAt"])) || 0;
-      const tb = Date.parse(pick(b, ["CreatedAt"])) || 0;
-      return tb - ta;
-    });
-
-  if (!candidates.length) {
-    return {
-      success: false,
-      error: "OTP không hợp lệ hoặc đã được sử dụng.",
-    };
-  }
-  const record = candidates[0];
-  const expMs = Date.parse(pick(record, ["ExpiredAt"]));
-  if (expMs && expMs < Date.now()) {
-    return {
-      success: false,
-      error: "OTP đã hết hạn. Vui lòng gửi lại mã hoặc đăng ký lại.",
-    };
-  }
+  // Xác minh OTP có đếm lần sai (tối đa 5, giống GAS verifyOtp_); đọc sheet không cache.
+  const v = await verifyOtpWithAttempts({
+    email,
+    purpose: PURPOSE_REGISTER,
+    otp,
+    expiredMessage: "OTP đã hết hạn. Vui lòng gửi lại mã hoặc đăng ký lại.",
+  });
+  if (!v.ok) return { success: false, error: v.error };
+  const record = v.record;
 
   let draft: RegDraft | null = null;
   try {
