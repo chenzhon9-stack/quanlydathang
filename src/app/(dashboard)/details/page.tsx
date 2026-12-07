@@ -23,6 +23,7 @@ import {
   parseTyleChiahet,
   isHangBao,
 } from "@/lib/business-rules";
+import { fetchJson } from "@/lib/fetch-json";
 import {
   DeliveryEditorModal,
   summaryFromDetail,
@@ -514,7 +515,6 @@ export default function DetailsPage() {
     setDeliveryTarget({ detail: d, mode });
     setDeliveryLoading(true);
     try {
-      const token = localStorage.getItem("token");
       const y =
         d.orderDate && /^\d{4}/.test(d.orderDate)
           ? d.orderDate.slice(0, 4)
@@ -524,11 +524,16 @@ export default function DetailsPage() {
         year: y,
         pageSize: "50",
       });
-      const res = await fetch(`/api/v1/deliveries?${qs}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await res.json();
-      const rows: Delivery[] = json.data?.items || json.data || [];
+      const res = await fetchJson<unknown>(`/api/v1/deliveries?${qs}`);
+      if (!res.ok) {
+        // Tải lỗi: để rows rỗng → DeliveryEditorModal tự tải lại và, nếu vẫn lỗi,
+        // hiện cảnh báo + KHÓA nút Lưu (không coi lỗi là "chưa có dòng giao").
+        setDeliveryRows([]);
+        return;
+      }
+      const rows: Delivery[] = Array.isArray(res.data)
+        ? (res.data as Delivery[])
+        : (res.data as { items?: Delivery[] } | undefined)?.items || [];
       setDeliveryRows(rows);
       // editable copy for real mode
       if (mode === "real" && rows.length) {

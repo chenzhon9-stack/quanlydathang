@@ -11,6 +11,7 @@ import {
   phanLoaiFromMasterRaw,
 } from "@/lib/default-plan-kh";
 import { useModalFocusTrap } from "@/lib/use-modal-focus-trap";
+import { fetchJson } from "@/lib/fetch-json";
 import type { Order, OrderDetail, Delivery } from "@/types";
 
 type GhRow = {
@@ -125,6 +126,11 @@ export function OrderManageModal({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  /**
+   * Lỗi TẢI dữ liệu (khác lỗi lưu `err`): khi có, KHÔNG được cho sửa/lưu.
+   * savePlan xóa mềm giao hàng cũ không có trong `rows`; coi lỗi tải là "rỗng" rồi Lưu sẽ làm mất kế hoạch giao.
+   */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(!!orderId, panelRef);
 
@@ -135,32 +141,51 @@ export function OrderManageModal({
     setBlocks([]);
     setLoading(true);
     setErr(null);
+    setLoadError(null);
     setBusy(false);
     try {
       const token = localStorage.getItem("token");
       const headers = { Authorization: `Bearer ${token}` };
       const qs = `year=${year}`;
+      // Lọc giao hàng THEO ĐƠN ở server (trước đây lấy trang 1 của cả năm rồi gom ở client:
+      // đơn nằm ngoài 200 dòng đầu sẽ hiện kế hoạch giao trống dù không lỗi).
+      const oid = encodeURIComponent(orderId);
       const [ro, rd, rg] = await Promise.all([
-        fetch(`/api/v1/orders/${encodeURIComponent(orderId)}?${qs}`, {
-          headers,
-        }),
-        fetch(
-          `/api/v1/order-details?orderId=${encodeURIComponent(orderId)}&${qs}&pageSize=100`,
-          { headers }
+        fetchJson<Order>(`/api/v1/orders/${oid}?${qs}`),
+        fetchJson<unknown>(
+          `/api/v1/order-details?orderId=${oid}&${qs}&pageSize=100`
         ),
-        fetch(
-          `/api/v1/deliveries?year=${year}&pageSize=200`,
-          { headers }
+        fetchJson<unknown>(
+          `/api/v1/deliveries?orderId=${oid}&year=${year}&pageSize=500`
         ),
       ]);
-      const jo = await ro.json();
-      const jd = await rd.json();
-      const jg = await rg.json();
-      if (!jo.success) throw new Error(jo.error?.message || "Không tải được đơn");
-      const o = jo.data as Order;
+      // Bất kỳ phần nào tải lỗi → KHÔNG dựng form sửa (không coi lỗi là "rỗng").
+      if (!ro.ok) {
+        setLoadError(ro.failure.message);
+        return;
+      }
+      if (!rd.ok) {
+        setLoadError(rd.failure.message);
+        return;
+      }
+      if (!rg.ok) {
+        setLoadError(rg.failure.message);
+        return;
+      }
+      if ((rg.data as { hasMore?: boolean } | undefined)?.hasMore) {
+        setLoadError(
+          "Danh sách giao hàng của đơn chưa tải đủ. Vui lòng thử lại hoặc liên hệ quản trị."
+        );
+        return;
+      }
+      const o = ro.data as Order;
       setOrder(o);
-      const details: OrderDetail[] = jd.data?.items || jd.data || [];
-      const allGh: Delivery[] = jg.data?.items || jg.data || [];
+      const details: OrderDetail[] = Array.isArray(rd.data)
+        ? (rd.data as OrderDetail[])
+        : (rd.data as { items?: OrderDetail[] } | undefined)?.items || [];
+      const allGh: Delivery[] = Array.isArray(rg.data)
+        ? (rg.data as Delivery[])
+        : (rg.data as { items?: Delivery[] } | undefined)?.items || [];
       const byCt = new Map<string, Delivery[]>();
       for (const g of allGh) {
         const id = String(g.detailId || "");
@@ -258,7 +283,9 @@ export function OrderManageModal({
 
       setBlocks(mapped.length ? mapped : [emptyBlock()]);
     } catch (e: unknown) {
-      setErr((e as Error).message);
+      // Lỗi bất ngờ khi dựng form → khóa sửa/lưu (blocks có thể đang dở dang)
+      setBlocks([]);
+      setLoadError((e as Error).message || "Không tải được đơn.");
     } finally {
       setLoading(false);
     }
@@ -269,6 +296,7 @@ export function OrderManageModal({
       setOrder(null);
       setBlocks([]);
       setErr(null);
+      setLoadError(null);
       setLoading(false);
       return;
     }
@@ -290,7 +318,7 @@ export function OrderManageModal({
   }, [blocks]);
 
   const editable = useMemo(() => {
-    if (!order) return false;
+    if (!order || loadError) return false;
     // Write-scope: getOrder gắn canWrite — chỉ xem khi false
     if (order.canWrite === false) return false;
     const st = String(order.status || "");
@@ -300,10 +328,11 @@ export function OrderManageModal({
       st === "PROCESSING" ||
       st.includes("Đang xử lý")
     );
-  }, [order]);
+  }, [order, loadError]);
 
   async function saveAll() {
     if (!order || !orderId) return;
+    if (loadError || loading) return; // chưa tải đủ dữ liệu → không được ghi
     if (order.canWrite === false) {
       setErr("Đơn ngoài phạm vi ghi — chỉ xem, không được lưu.");
       return;
@@ -640,7 +669,27 @@ export function OrderManageModal({
             <div className="text-center text-slate-500 py-8">Đang tải…</div>
           )}
 
+          {!loading && loadError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-700 space-y-2"
+            >
+              <div className="font-semibold">
+                Không tải được dữ liệu đơn. Chưa thể sửa hoặc lưu.
+              </div>
+              <div>{loadError}</div>
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="px-3 py-1.5 rounded-lg bg-white border border-red-300 font-semibold hover:bg-red-100"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
+
           {!loading &&
+            !loadError &&
             blocks.map((b, bi) => {
               const needCarrier = needsDvt(b.transportTypeId, b.canChonDvt);
               // Parity GAS: chưa chọn HTVT / (THUE mà chưa ĐVT) → khóa chọn xe

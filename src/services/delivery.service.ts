@@ -1,3 +1,4 @@
+import { filterRowsByOrderId } from "@/lib/delivery-filter";
 import { writeAudit } from "@/lib/sheets/audit";
 import type { AccessScope, Delivery, UserContext } from "@/types";
 import { hasPermission, isAdminRole } from "@/lib/auth";
@@ -68,6 +69,8 @@ export class DeliveryService {
        */
       dateField?: "order" | "delivery";
       detailId?: string;
+      /** Chỉ lấy giao hàng của các chi tiết thuộc đơn này (MaDon) — lọc phía server, không cắt theo trang cả năm */
+      orderId?: string;
       customerId?: string;
       page?: number;
       pageSize?: number;
@@ -103,6 +106,7 @@ export class DeliveryService {
       includeCancelNoGh,
       withPrice: withPriceReq,
       sortAsc,
+      orderId: orderIdFilter,
       ...repoFilter
     } = filter;
     const dateField: "order" | "delivery" =
@@ -144,6 +148,10 @@ export class DeliveryService {
       };
     });
 
+    // Lọc theo đơn (MaDon): GH không có MaDon nên lọc sau khi gắn orderId từ CT.
+    const orderIdWanted = String(orderIdFilter || "").trim().toLowerCase();
+    rows = filterRowsByOrderId(rows, orderIdFilter);
+
     // V21 getDeliveries BƯỚC 9: CT Hủy xe chưa có GH active → 1 dòng, khGiao = CT.SoLuong
     if (includeCancelNoGh && !filter.customerId) {
       const hasGh = new Set(rows.map((d) => String(d.detailId || "").trim()));
@@ -151,6 +159,7 @@ export class DeliveryService {
         const id = String(ct.detailId || "").trim();
         if (!id || hasGh.has(id)) continue;
         if (filter.detailId && filter.detailId !== id) continue;
+        if (orderIdWanted && String(ct.orderId || "").trim().toLowerCase() !== orderIdWanted) continue;
         const stU = String(ct.status || "").trim().toUpperCase();
         if (stU !== "CANCEL" && stU !== "HỦY XE") continue;
         rows.push({
