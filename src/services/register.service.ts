@@ -7,6 +7,12 @@
  * Purpose OTP = "register"
  */
 import { createHash, randomBytes, randomInt } from "crypto";
+import {
+  decideRegistration,
+  maskEmail,
+  BOOTSTRAP_BLOCKED_MESSAGE,
+  type RegistrationDecision,
+} from "@/lib/bootstrap-admin";
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import {
   appendSheetRow,
@@ -162,6 +168,24 @@ async function emailExists(email: string): Promise<boolean> {
 }
 
 /**
+ * Ai được đăng ký khi sheet User trống? Đọc KHÔNG cache để cache cũ (`[]` tới 45s)
+ * không cho hai người cùng thành admin đầu tiên. Lỗi đọc sheet → ném lỗi (không coi là "trống").
+ */
+async function registrationDecision(email: string): Promise<RegistrationDecision> {
+  const rows = await readSheetAsObjects(SHEETS.USER, { noCache: true });
+  const existingUserCount = rows.filter(
+    (r) => pick(r, ["Email", "email"]).trim() !== ""
+  ).length;
+  const d = decideRegistration({ email, existingUserCount });
+  if (d.kind === "blocked") {
+    console.error(
+      `[register] BOOTSTRAP_BLOCKED code=${d.code} email=${maskEmail(email)} — sheet User trống; đặt BOOTSTRAP_ADMIN_EMAIL để tạo admin đầu tiên`
+    );
+  }
+  return d;
+}
+
+/**
  * Bước 1 — V21 requestRegisterOtp: chưa tạo User, chỉ OTP + draft.
  */
 export async function requestRegisterOtp(input: {
@@ -203,6 +227,10 @@ export async function requestRegisterOtp(input: {
       success: false,
       error: "Email này đã tồn tại trong hệ thống.",
     };
+  }
+
+  if ((await registrationDecision(email)).kind === "blocked") {
+    return { success: false, error: BOOTSTRAP_BLOCKED_MESSAGE };
   }
 
   const rl = checkRateMemory(email);
@@ -421,6 +449,14 @@ export async function verifyRegisterOtp(input: {
     };
   }
 
+  // Sheet User trống: chỉ BOOTSTRAP_ADMIN_EMAIL được tạo admin đầu tiên; còn lại bị chặn.
+  // Quyết định TRƯỚC khi đánh dấu OTP đã dùng (bị chặn thì OTP không bị đốt).
+  const decision = await registrationDecision(email);
+  if (decision.kind === "blocked") {
+    return { success: false, error: BOOTSTRAP_BLOCKED_MESSAGE };
+  }
+  const isFirstUser = decision.kind === "bootstrap_admin";
+
   const token = pick(record, ["Token"]);
   if (token) {
     await updateSheetRowByKey(SHEETS.RESET, "Token", token, {
@@ -429,9 +465,6 @@ export async function verifyRegisterOtp(input: {
     });
   }
 
-  // First user → admin Active (parity V21)
-  const allUsers = await readSheetAsObjects(SHEETS.USER);
-  const isFirstUser = allUsers.length === 0;
   const nowIso = new Date().toISOString();
 
   await appendSheetRow(SHEETS.USER, {
