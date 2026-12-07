@@ -144,8 +144,6 @@ export function OrderManageModal({
     setLoadError(null);
     setBusy(false);
     try {
-      const token = localStorage.getItem("token");
-      const headers = { Authorization: `Bearer ${token}` };
       const qs = `year=${year}`;
       // Lọc giao hàng THEO ĐƠN ở server (trước đây lấy trang 1 của cả năm rồi gom ở client:
       // đơn nằm ngoài 200 dòng đầu sẽ hiện kế hoạch giao trống dù không lỗi).
@@ -256,10 +254,17 @@ export function OrderManageModal({
       // Backup: nếu list chưa có tyleChiahet → load master HH (type=HH → items)
       if (mapped.some((b) => b.productId && !(b.tyleChiahet > 0))) {
         try {
-          const rh = await fetch("/api/v1/masters?type=HH", { headers });
-          const jh = await rh.json();
-          const hhList: Record<string, string>[] =
-            jh.data?.items || jh.data?.HH || [];
+          const rh = await fetchJson<{
+            items?: Record<string, string>[];
+            HH?: Record<string, string>[];
+          }>("/api/v1/masters?type=HH");
+          if (!rh.ok) {
+            // Chỉ là gợi ý bước chia hết ở client (server luôn kiểm lại) → bỏ qua, có log.
+            console.warn("[OrderManage] không tải được HH (tyleChiahet):", rh.failure.message);
+          }
+          const hhList: Record<string, string>[] = rh.ok
+            ? rh.data?.items || rh.data?.HH || []
+            : [];
           const byMa: Record<string, number> = {};
           for (const r of hhList) {
             const id = String(r.MaHH || r.MaHh || "").trim();
@@ -276,8 +281,8 @@ export function OrderManageModal({
               byMa[b.productId] || byMa[String(b.productId).toUpperCase()] || 0;
             return step > 0 ? { ...b, tyleChiahet: step } : b;
           });
-        } catch {
-          /* ignore */
+        } catch (e) {
+          console.warn("[OrderManage] tyleChiahet:", e);
         }
       }
 

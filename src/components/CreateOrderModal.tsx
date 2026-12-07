@@ -5,6 +5,7 @@ import { MasterPicker } from "@/components/MasterPicker";
 import { DecimalInput, parseDecimalVN, formatDecimalVN } from "@/components/DecimalInput";
 import { apiPost } from "@/components/ActionPrompt";
 import { stepErrorMsg, parseTyleChiahet } from "@/lib/business-rules";
+import { fetchJson } from "@/lib/fetch-json";
 import {
   defaultPlanKhFromPhanLoai,
   isAcghangBufferKh,
@@ -127,15 +128,16 @@ export function CreateOrderModal({ open, onClose, onCreated }: Props) {
     let cancelled = false;
     (async () => {
       try {
-        const token =
-          typeof window !== "undefined"
-            ? localStorage.getItem("token") || ""
-            : "";
-        const res = await fetch("/api/v1/masters?type=KH", {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        const json = await res.json();
-        const items = (json?.data?.items || json?.data || []) as Array<{
+        // Chỉ điền sẵn KH mặc định cho dòng giao đầu; lỗi tải → bỏ qua (có log), người dùng tự chọn KH.
+        const res = await fetchJson<unknown>("/api/v1/masters?type=KH");
+        if (!res.ok) {
+          console.warn("[CreateOrder] không tải được KH mặc định:", res.failure.message);
+          return;
+        }
+        const json = { data: res.data } as { data?: unknown };
+        const items = ((json.data as { items?: unknown[] } | undefined)?.items ||
+          json.data ||
+          []) as Array<{
           id?: string;
           name?: string;
           MaKh?: string;

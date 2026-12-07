@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
+import { describeWriteFailure } from "@/lib/fetch-classify";
 import { MasterPicker } from "@/components/MasterPicker";
 import { DecimalInput, parseDecimalVN, formatDecimalVN } from "@/components/DecimalInput";
 import {
@@ -184,21 +185,26 @@ export function DeliveryEditorModal({
     let cancelled = false;
     (async () => {
       try {
-        const token = localStorage.getItem("token");
-        const res = await fetch("/api/v1/masters?type=HH", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const json = await res.json();
+        // Chỉ để gợi ý bước "chia hết" ở client; server luôn kiểm lại. Lỗi tải → bỏ qua (có log).
+        const res = await fetchJson<{
+          items?: Record<string, string>[];
+          HH?: Record<string, string>[];
+          hh?: Record<string, string>[];
+        }>("/api/v1/masters?type=HH");
+        if (!res.ok) {
+          console.warn("[DeliveryEditor] không tải được HH (tyleChiahet):", res.failure.message);
+          return;
+        }
         const list: Record<string, string>[] =
-          json.data?.items || json.data?.HH || json.data?.hh || [];
+          res.data?.items || res.data?.HH || res.data?.hh || [];
         const row = list.find(
           (r) =>
             String(r.MaHH || r.MaHh || "").trim().toUpperCase() ===
             pid.toUpperCase()
         );
         if (!cancelled && row) setTyleChiahet(parseTyleChiahet(row));
-      } catch {
-        /* ignore */
+      } catch (e) {
+        console.warn("[DeliveryEditor] tyleChiahet:", e);
       }
     })();
     return () => {
@@ -365,7 +371,6 @@ export function DeliveryEditorModal({
     }
     setBusy(true);
     try {
-      const token = localStorage.getItem("token");
       const body: Record<string, unknown> = {
         year: resolvePayloadYear(summary),
         rows: rows.map((r) => ({
@@ -380,19 +385,26 @@ export function DeliveryEditorModal({
           note: r.note,
         })),
       };
-      const call = async (payload: Record<string, unknown>) => {
-        const res = await fetch(
+      const call = async (
+        payload: Record<string, unknown>
+      ): Promise<{
+        success: boolean;
+        error?: { code?: string; message?: string };
+      }> => {
+        // fetchJson không ném lỗi: HTML 502/504, mất mạng → báo rõ "chưa rõ đã lưu hay chưa".
+        const r = await fetchJson<unknown>(
           `/api/v1/order-details/${encodeURIComponent(summary.detailId)}/real`,
           {
             method: "PUT",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           }
         );
-        return res.json();
+        if (r.ok) return { success: true };
+        return {
+          success: false,
+          error: { code: r.failure.code, message: describeWriteFailure(r.failure) },
+        };
       };
       let json = await call(body);
       const err = json.error as

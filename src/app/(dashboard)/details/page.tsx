@@ -591,13 +591,18 @@ export default function DetailsPage() {
       const openedId = d.detailId;
       void (async () => {
         try {
-          const token = localStorage.getItem("token");
-          const res = await fetch("/api/v1/masters?type=HH", {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          const json = await res.json();
+          const res = await fetchJson<{
+            items?: Record<string, string>[];
+            HH?: Record<string, string>[];
+            hh?: Record<string, string>[];
+          }>("/api/v1/masters?type=HH");
+          if (!res.ok) {
+            // Chỉ là gợi ý bước chia hết ở client (server luôn kiểm lại) → bỏ qua, có log.
+            console.warn("[Details] không tải được HH (tyleChiahet):", res.failure.message);
+            return;
+          }
           const list: Record<string, string>[] =
-            json.data?.items || json.data?.HH || json.data?.hh || [];
+            res.data?.items || res.data?.HH || res.data?.hh || [];
           const row = list.find(
             (r) =>
               String(r.MaHH || r.MaHh || "")

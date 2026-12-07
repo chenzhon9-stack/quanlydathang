@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyFailure, MSG_UNAVAILABLE, MSG_AUTH } from "../src/lib/fetch-classify.ts";
+import {
+  classifyFailure,
+  describeWriteFailure,
+  MSG_UNAVAILABLE,
+  MSG_AUTH,
+  MSG_WRITE_NOT_SAVED,
+  MSG_WRITE_UNKNOWN,
+} from "../src/lib/fetch-classify.ts";
 import { filterRowsByOrderId } from "../src/lib/delivery-filter.ts";
 
 const ok = { success: true, data: { items: [] } };
@@ -52,7 +59,7 @@ test("400/404 có JSON lỗi → http, dùng message API", () => {
   const f = classifyFailure(404, err("NOT_FOUND", "Không tìm thấy đơn"));
   assert.equal(f.kind, "http");
   assert.equal(f.message, "Không tìm thấy đơn");
-  assert.equal(classifyFailure(400, err("VALIDATION_ERROR", "")).message, "Không tải được dữ liệu (mã lỗi 400).");
+  assert.equal(classifyFailure(400, err("VALIDATION_ERROR", "")).message, "Yêu cầu không thành công (mã lỗi 400).");
 });
 
 test("200 nhưng success:false → http (không coi là thành công)", () => {
@@ -80,4 +87,36 @@ test("filterRowsByOrderId: orderId rỗng/undefined → không lọc (giữ hàn
   assert.equal(filterRowsByOrderId(rows, undefined), rows);
   assert.equal(filterRowsByOrderId(rows, ""), rows);
   assert.equal(filterRowsByOrderId(rows, "   "), rows);
+});
+
+test("describeWriteFailure: chỉ 503 AUTH_UNAVAILABLE mới chắc chắn CHƯA lưu", () => {
+  assert.equal(
+    describeWriteFailure(classifyFailure(503, err("AUTH_UNAVAILABLE", "x"))),
+    MSG_WRITE_NOT_SAVED
+  );
+});
+
+test("describeWriteFailure: mất mạng / 5xx / HTML → chưa rõ đã lưu hay chưa", () => {
+  for (const [st, body] of [
+    [0, undefined],
+    [500, err("SYSTEM_UNEXPECTED_ERROR", "x")],
+    [502, undefined],
+    [504, undefined],
+    [503, undefined], // 503 không phải từ cổng xác thực (vd. nền tảng) → không khẳng định
+    [200, undefined],
+  ]) {
+    assert.equal(describeWriteFailure(classifyFailure(st, body)), MSG_WRITE_UNKNOWN, `status ${st}`);
+  }
+});
+
+test("describeWriteFailure: 401/403/lỗi nghiệp vụ giữ nguyên message", () => {
+  assert.equal(describeWriteFailure(classifyFailure(401, undefined)), MSG_AUTH);
+  assert.equal(
+    describeWriteFailure(classifyFailure(403, err("PERMISSION_DENIED", "Không có quyền"))),
+    "Không có quyền"
+  );
+  assert.equal(
+    describeWriteFailure(classifyFailure(400, err("VALIDATION_ERROR", "Thiếu mã NCC"))),
+    "Thiếu mã NCC"
+  );
 });

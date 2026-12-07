@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { VolumeCompareChart } from "@/components/VolumeCompareChart";
+import { fetchJson } from "@/lib/fetch-json";
 
 function fmt(n: number) {
   return n.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
@@ -22,6 +23,10 @@ export default function DashboardPage() {
     payables: 0,
     periodNote: "",
   });
+
+  // Số liệu nào tải lỗi thì hiện "—" (không hiện 0 như dữ liệu thật) + nút Thử lại.
+  const [failed, setFailed] = useState<string[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const token = localStorage.getItem("token");
@@ -44,25 +49,30 @@ export default function DashboardPage() {
     setAllowed(true);
 
     async function load() {
-      const headers = { Authorization: `Bearer ${token}` };
       const year = new Date().getFullYear();
+      setLoading(true);
       try {
         const [rv, rd, r3, r4] = await Promise.all([
-          fetch(
-            `/api/v1/reports/volume-compare?mode=ytd&metric=receiving&groupBy=phanloai&year=${year}`,
-            { headers }
+          fetchJson<unknown>(
+            `/api/v1/reports/volume-compare?mode=ytd&metric=receiving&groupBy=phanloai&year=${year}`
           ),
-          fetch(
-            `/api/v1/reports/volume-compare?mode=ytd&metric=delivery&groupBy=phanloai&year=${year}`,
-            { headers }
+          fetchJson<unknown>(
+            `/api/v1/reports/volume-compare?mode=ytd&metric=delivery&groupBy=phanloai&year=${year}`
           ),
-          fetch(`/api/v1/reports/plans?year=${year}&pageSize=1`, { headers }),
-          fetch(`/api/v1/reports/payables?year=${year}`, { headers }),
+          fetchJson<unknown>(`/api/v1/reports/plans?year=${year}&pageSize=1`),
+          fetchJson<unknown>(`/api/v1/reports/payables?year=${year}`),
         ]);
-        const jv = await rv.json();
-        const jd = await rd.json();
-        const j3 = await r3.json();
-        const j4 = await r4.json();
+        const bad: string[] = [];
+        if (!rv.ok) bad.push("recv");
+        if (!rd.ok) bad.push("del");
+        if (!r3.ok) bad.push("plans");
+        if (!r4.ok) bad.push("payables");
+        setFailed(bad);
+        type J = Record<string, unknown>;
+        const jv = (rv.ok ? rv.json : {}) as J;
+        const jd = (rd.ok ? rd.json : {}) as J;
+        const j3 = (r3.ok ? r3.json : {}) as J;
+        const j4 = (r4.ok ? r4.json : {}) as J;
 
         const sumSeries = (j: {
           success?: boolean;
@@ -81,11 +91,12 @@ export default function DashboardPage() {
             { current: 0, previous: 0 }
           );
         };
-        const recv = sumSeries(jv);
-        const del = sumSeries(jd);
+        const recv = sumSeries(jv as Parameters<typeof sumSeries>[0]);
+        const del = sumSeries(jd as Parameters<typeof sumSeries>[0]);
+        const jvt = jv as Parameters<typeof sumSeries>[0];
         const note =
-          jv.data?.meta?.periodNote ||
-          jv.meta?.periodNote ||
+          jvt.data?.meta?.periodNote ||
+          jvt.meta?.periodNote ||
           "";
 
         setStats({
@@ -93,18 +104,18 @@ export default function DashboardPage() {
           deliveryTons: del.current,
           receivingPrev: recv.previous,
           deliveryPrev: del.previous,
-          plans: j3.meta?.total ?? 0,
-          payables: j4.data?.summary?.length ?? 0,
+          plans: (j3.meta as { total?: number } | undefined)?.total ?? 0,
+          payables: (j4.data as { summary?: unknown[] } | undefined)?.summary?.length ?? 0,
           periodNote: note,
         });
       } catch {
-        /* ignore */
+        setFailed(["recv", "del", "plans", "payables"]);
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, [router]);
+  }, [router, reloadKey]);
 
   if (!allowed) {
     return (
@@ -115,28 +126,28 @@ export default function DashboardPage() {
   const cards = [
     {
       label: "Thực nhận YTD (tấn)",
-      value: fmt(stats.receivingTons),
-      sub: `Cùng kỳ trước: ${fmt(stats.receivingPrev)}`,
+      value: failed.includes("recv") ? "—" : fmt(stats.receivingTons),
+      sub: failed.includes("recv") ? "Chưa tải được" : `Cùng kỳ trước: ${fmt(stats.receivingPrev)}`,
       href: "/reports/receiving",
       color: "from-blue-500 to-blue-600",
     },
     {
       label: "Thực giao YTD (tấn)",
-      value: fmt(stats.deliveryTons),
-      sub: `Cùng kỳ trước: ${fmt(stats.deliveryPrev)}`,
+      value: failed.includes("del") ? "—" : fmt(stats.deliveryTons),
+      sub: failed.includes("del") ? "Chưa tải được" : `Cùng kỳ trước: ${fmt(stats.deliveryPrev)}`,
       href: "/reports/thuc-giao",
       color: "from-emerald-500 to-emerald-600",
     },
     {
       label: "Kế hoạch SL",
-      value: String(stats.plans),
+      value: failed.includes("plans") ? "—" : String(stats.plans),
       sub: "Chương trình đang có",
       href: "/plans",
       color: "from-violet-500 to-violet-600",
     },
     {
       label: "Công nợ NCC",
-      value: String(stats.payables),
+      value: failed.includes("payables") ? "—" : String(stats.payables),
       sub: "Số nhà cung cấp",
       href: "/payables",
       color: "from-amber-500 to-amber-600",
@@ -152,6 +163,24 @@ export default function DashboardPage() {
           {stats.periodNote || "Sản lượng từ đầu năm đến hôm qua"}
         </p>
       </div>
+
+      {!loading && failed.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-center justify-between gap-3"
+        >
+          <span>
+            Một số số liệu chưa tải được (hiển thị “—”, không phải 0). Vui lòng thử lại.
+          </span>
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 font-semibold hover:bg-amber-100 shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="text-slate-400 text-sm py-6">Đang tải số liệu…</div>

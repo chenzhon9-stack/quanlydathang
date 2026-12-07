@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { foldVn, matchSearchVn } from "@/lib/vn-search";
+import { fetchJson } from "@/lib/fetch-json";
 
 export type MasterType = "KH" | "HH" | "KV" | "XE" | "NCC" | "HTVT" | "DVT";
 
@@ -170,6 +171,8 @@ export function MasterPicker({
   const [loading, setLoading] = useState(false);
   const [label, setLabel] = useState(displayName || value || "");
   const [loadedKey, setLoadedKey] = useState("");
+  /** Lỗi tải danh mục: KHÔNG cache danh sách rỗng, hiện thông báo + Thử lại (không nhầm với "Không có dữ liệu"). */
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   /** Form thêm nhanh ĐVT / Xe */
   const [quickOpen, setQuickOpen] = useState(false);
@@ -281,18 +284,22 @@ export function MasterPicker({
     const cacheKey = `${type}|${supplierId || ""}|${htvtId || ""}|${dvtId || ""}`;
     if (items.length && loadedKey === cacheKey) return;
     setLoading(true);
+    setLoadErr(null);
     try {
-      const token = localStorage.getItem("token");
-      const headers = { Authorization: `Bearer ${token}` };
-
       let allowSet: Set<string> | null = allowedIds
         ? new Set(allowedIds.map((x) => x.trim()))
         : null;
 
       if (type === "HH" && supplierId) {
-        const resLink = await fetch(`/api/v1/masters?type=NCC_HH`, { headers });
-        const jsonLink = await resLink.json();
-        const links: Record<string, string>[] = jsonLink.data?.items || [];
+        const resLink = await fetchJson<{ items?: Record<string, string>[] }>(
+          `/api/v1/masters?type=NCC_HH`
+        );
+        if (!resLink.ok) {
+          // Thiếu bảng liên kết NCC–HH → danh sách HH lọc theo NCC sẽ SAI (rỗng); không được coi là dữ liệu thật.
+          setLoadErr(resLink.failure.message);
+          return;
+        }
+        const links: Record<string, string>[] = resLink.data?.items || [];
         const ncc = String(supplierId).trim().toLowerCase();
         const hhIds = new Set<string>();
         for (const r of links) {
@@ -306,9 +313,14 @@ export function MasterPicker({
         allowSet = hhIds;
       }
 
-      const res = await fetch(`/api/v1/masters?type=${type}`, { headers });
-      const json = await res.json();
-      const rows: Record<string, string>[] = json.data?.items || [];
+      const res = await fetchJson<{ items?: Record<string, string>[] }>(
+        `/api/v1/masters?type=${type}`
+      );
+      if (!res.ok) {
+        setLoadErr(res.failure.message);
+        return;
+      }
+      const rows: Record<string, string>[] = res.data?.items || [];
       const mapped: Item[] = [];
       for (const r of rows) {
         if (r.HoatDong !== undefined && !isActive(r.HoatDong)) continue;
@@ -348,8 +360,8 @@ export function MasterPicker({
       });
       setItems(mapped);
       setLoadedKey(cacheKey);
-    } catch {
-      setItems([]);
+    } catch (e) {
+      setLoadErr((e as Error)?.message || "Không tải được danh mục.");
     } finally {
       setLoading(false);
     }
@@ -858,6 +870,21 @@ export function MasterPicker({
                 {loading ? (
                   <div className="text-center text-slate-400 text-sm py-10">
                     Đang tải danh mục…
+                  </div>
+                ) : loadErr ? (
+                  <div
+                    role="alert"
+                    className="m-3 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-700 space-y-2"
+                  >
+                    <div className="font-semibold">Không tải được danh mục.</div>
+                    <div>{loadErr}</div>
+                    <button
+                      type="button"
+                      onClick={() => void load()}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-red-300 font-semibold hover:bg-red-100"
+                    >
+                      Thử lại
+                    </button>
                   </div>
                 ) : filtered.length === 0 ? (
                   <div className="text-center text-slate-400 text-sm py-10 px-4">
