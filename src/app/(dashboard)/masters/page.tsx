@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { matchSearchVn } from "@/lib/vn-search";
+import { fetchJson } from "@/lib/fetch-json";
+import { describeWriteFailure } from "@/lib/fetch-classify";
 
 const TYPES = [
   { key: "NCC", label: "Nhà cung cấp" },
@@ -211,17 +213,13 @@ export default function MastersPage() {
     const key = encodeURIComponent(String(row[schema.key] ?? ""));
     setBusy(true);
     try {
-      const res = await fetch(`/api/v1/masters/${type}/${key}`, {
+      const res = await fetchJson<unknown>(`/api/v1/masters/${type}/${key}`, {
         method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token()}`,
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "toggle" }),
       });
-      const json = await res.json();
-      if (!json.success) {
-        alert(json.error?.message || "Không đổi được trạng thái");
+      if (!res.ok) {
+        alert(describeWriteFailure(res.failure));
         return;
       }
       await load(type);
@@ -236,16 +234,12 @@ export default function MastersPage() {
     if (!confirm(`Ngưng hoạt động «${id}»?`)) return;
     setBusy(true);
     try {
-      const res = await fetch(
+      const res = await fetchJson<unknown>(
         `/api/v1/masters/${type}/${encodeURIComponent(id)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${token()}` },
-        }
+        { method: "DELETE" }
       );
-      const json = await res.json();
-      if (!json.success) {
-        alert(json.error?.message || "Không xóa được");
+      if (!res.ok) {
+        alert(describeWriteFailure(res.failure));
         return;
       }
       await load(type);

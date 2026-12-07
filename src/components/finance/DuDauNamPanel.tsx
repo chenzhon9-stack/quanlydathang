@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { MasterPicker } from "@/components/MasterPicker";
 import { clientHasAny, readClientUser } from "@/lib/nav-access";
+import { fetchJson } from "@/lib/fetch-json";
+import { describeWriteFailure } from "@/lib/fetch-classify";
 
 type Opening = {
   id: string;
@@ -49,18 +51,21 @@ export function DuDauNamPanel() {
   useEffect(() => {
     (async () => {
       try {
-        const token = localStorage.getItem("token") || "";
-        const res = await fetch("/api/v1/masters?type=NCC", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const json = await res.json();
+        const res = await fetchJson<{ items?: Array<{ id?: string; name?: string }> }>(
+          "/api/v1/masters?type=NCC"
+        );
+        if (!res.ok) {
+          // Chỉ ảnh hưởng hiển thị tên (rơi về mã); không ghi đè bản đồ tên đã có.
+          console.warn("[DuDauNam] không tải được tên NCC:", res.failure.message);
+          return;
+        }
         const out: Record<string, string> = {};
-        for (const it of json?.data?.items || []) {
+        for (const it of res.data?.items || []) {
           if (it.id) out[it.id] = it.name || it.id;
         }
         setNameNcc(out);
-      } catch {
-        /* ignore */
+      } catch (e) {
+        console.warn("[DuDauNam] tên NCC:", e);
       }
     })();
   }, []);
@@ -97,13 +102,9 @@ export function DuDauNamPanel() {
   async function submitForm() {
     setBusy(true);
     try {
-      const token = localStorage.getItem("token") || "";
-      const res = await fetch("/api/v1/finance/opening", {
+      const res = await fetchJson<unknown>("/api/v1/finance/opening", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           year: Number(year) || new Date().getFullYear(),
           maNcc: form.maNcc,
@@ -112,9 +113,8 @@ export function DuDauNamPanel() {
           chot: form.chot,
         }),
       });
-      const json = await res.json();
-      if (!json.success) {
-        alert(json.error?.message || "Lưu thất bại");
+      if (!res.ok) {
+        alert(describeWriteFailure(res.failure));
         return;
       }
       setFormOpen(false);
@@ -127,21 +127,16 @@ export function DuDauNamPanel() {
 
   async function voidRow(id: string) {
     if (!confirm(`Hủy dòng dư đầu năm ${id}?`)) return;
-    const token = localStorage.getItem("token") || "";
-    const res = await fetch(
+    const res = await fetchJson<unknown>(
       `/api/v1/finance/opening/${encodeURIComponent(id)}/void`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ year: Number(year) }),
       }
     );
-    const json = await res.json();
-    if (!json.success) {
-      alert(json.error?.message || "Hủy thất bại");
+    if (!res.ok) {
+      alert(describeWriteFailure(res.failure));
       return;
     }
     load();

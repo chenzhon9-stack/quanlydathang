@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MasterPicker } from "@/components/MasterPicker";
 import { clientHasAny, readClientUser } from "@/lib/nav-access";
+import { fetchJson } from "@/lib/fetch-json";
+import { describeWriteFailure } from "@/lib/fetch-classify";
 
 type Entry = {
   idCn: string;
@@ -76,26 +78,29 @@ export function PhatSinhPanel() {
   });
 
   const loadMasters = useCallback(async () => {
-    const token = localStorage.getItem("token") || "";
-    const h = { Authorization: `Bearer ${token}` };
+    type Env = { items?: Array<{ id?: string; name?: string }> };
     try {
       const [ncc, hh, kv] = await Promise.all([
-        fetch("/api/v1/masters?type=NCC", { headers: h }).then((r) => r.json()),
-        fetch("/api/v1/masters?type=HH", { headers: h }).then((r) => r.json()),
-        fetch("/api/v1/masters?type=KV", { headers: h }).then((r) => r.json()),
+        fetchJson<Env>("/api/v1/masters?type=NCC"),
+        fetchJson<Env>("/api/v1/masters?type=HH"),
+        fetchJson<Env>("/api/v1/masters?type=KV"),
       ]);
-      const map = (json: { data?: { items?: Array<{ id?: string; name?: string }> } }) => {
+      const map = (r: { ok: boolean; data?: Env }) => {
         const out: Record<string, string> = {};
-        for (const it of json?.data?.items || []) {
+        for (const it of (r.ok && r.data?.items) || []) {
           if (it.id) out[it.id] = it.name || it.id;
         }
         return out;
       };
-      setNameNcc(map(ncc));
-      setNameHh(map(hh));
-      setNameKv(map(kv));
-    } catch {
-      /* ignore */
+      // Chỉ ảnh hưởng hiển thị tên (rơi về mã): bản nào lỗi thì giữ nguyên bản đồ tên đang có.
+      if (ncc.ok) setNameNcc(map(ncc));
+      else console.warn("[PhatSinh] không tải được tên NCC:", ncc.failure.message);
+      if (hh.ok) setNameHh(map(hh));
+      else console.warn("[PhatSinh] không tải được tên HH:", hh.failure.message);
+      if (kv.ok) setNameKv(map(kv));
+      else console.warn("[PhatSinh] không tải được tên KV:", kv.failure.message);
+    } catch (e) {
+      console.warn("[PhatSinh] tải tên danh mục:", e);
     }
   }, []);
 
@@ -164,13 +169,9 @@ export function PhatSinhPanel() {
   async function submitForm() {
     setBusy(true);
     try {
-      const token = localStorage.getItem("token") || "";
-      const res = await fetch("/api/v1/finance/payables", {
+      const res = await fetchJson<unknown>("/api/v1/finance/payables", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           maNcc: form.maNcc,
           loai: form.loai,
@@ -183,9 +184,8 @@ export function PhatSinhPanel() {
           year: Number(form.ngayCT.slice(0, 4)) || y,
         }),
       });
-      const json = await res.json();
-      if (!json.success) {
-        alert(json.error?.message || "Lưu thất bại");
+      if (!res.ok) {
+        alert(describeWriteFailure(res.failure));
         return;
       }
       setFormOpen(false);
@@ -197,21 +197,16 @@ export function PhatSinhPanel() {
 
   async function voidRow(idCn: string) {
     if (!confirm(`Hủy chứng từ ${idCn}?`)) return;
-    const token = localStorage.getItem("token") || "";
-    const res = await fetch(
+    const res = await fetchJson<unknown>(
       `/api/v1/finance/payables/${encodeURIComponent(idCn)}/void`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ year: Number(fromDate.slice(0, 4)) || y }),
       }
     );
-    const json = await res.json();
-    if (!json.success) {
-      alert(json.error?.message || "Hủy thất bại");
+    if (!res.ok) {
+      alert(describeWriteFailure(res.failure));
       return;
     }
     load();

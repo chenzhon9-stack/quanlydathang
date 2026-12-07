@@ -63,6 +63,26 @@ export function classifyFailure(status: number, body: unknown): FetchFailure | n
     kind: "http",
     status,
     code,
-    message: apiMsg || `Không tải được dữ liệu (mã lỗi ${status}).`,
+    message: apiMsg || `Yêu cầu không thành công (mã lỗi ${status}).`,
   };
+}
+
+export const MSG_WRITE_NOT_SAVED =
+  "Hệ thống tạm thời chưa phản hồi — thao tác CHƯA được lưu. Vui lòng thử lại sau vài giây.";
+export const MSG_WRITE_UNKNOWN =
+  "Không nhận được phản hồi từ máy chủ nên chưa rõ thao tác đã được lưu hay chưa. Hãy tải lại dữ liệu để kiểm tra trước khi lưu lại.";
+
+/**
+ * Thông báo cho thao tác GHI (POST/PUT/PATCH/DELETE) thất bại.
+ * Khác thao tác đọc: lỗi mạng/timeout/HTML 5xx có thể xảy ra SAU khi server đã ghi,
+ * nên không được nói "chưa lưu". Chỉ 503 AUTH_UNAVAILABLE (chặn ở cổng xác thực, trước
+ * khi handler chạy) mới chắc chắn là chưa ghi gì.
+ */
+export function describeWriteFailure(f: FetchFailure): string {
+  if (f.kind === "unavailable") {
+    return f.status === 503 && f.code === "AUTH_UNAVAILABLE"
+      ? MSG_WRITE_NOT_SAVED
+      : MSG_WRITE_UNKNOWN;
+  }
+  return f.message;
 }

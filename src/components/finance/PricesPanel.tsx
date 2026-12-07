@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ACTION, clientHasAny, readClientUser } from "@/lib/nav-access";
 import { matchSearch } from "@/components/ListToolbar";
+import { fetchJson } from "@/lib/fetch-json";
+import { describeWriteFailure } from "@/lib/fetch-classify";
 
 type GiaMua = {
   idGia?: string;
@@ -40,16 +42,22 @@ async function apiJson(
   url: string,
   init?: RequestInit
 ): Promise<{ success: boolean; data?: unknown; error?: { message?: string } }> {
-  const token = localStorage.getItem("token") || "";
-  const res = await fetch(url, {
+  // fetchJson không bao giờ ném lỗi (HTML 502/504, mất mạng → failure có message rõ ràng).
+  const r = await fetchJson<unknown>(url, {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(init?.headers || {}),
+      ...((init?.headers as Record<string, string> | undefined) || {}),
     },
   });
-  return res.json();
+  if (r.ok) return { success: true, data: r.data };
+  const isWrite = !!init?.method && init.method.toUpperCase() !== "GET";
+  return {
+    success: false,
+    error: {
+      message: isWrite ? describeWriteFailure(r.failure) : r.failure.message,
+    },
+  };
 }
 
 export function PricesPanel() {
