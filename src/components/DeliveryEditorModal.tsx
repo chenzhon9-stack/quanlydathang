@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { fetchJson } from "@/lib/fetch-json";
 import { MasterPicker } from "@/components/MasterPicker";
 import { DecimalInput, parseDecimalVN, formatDecimalVN } from "@/components/DecimalInput";
 import {
@@ -160,7 +161,15 @@ export function DeliveryEditorModal({
   const [rows, setRows] = useState<Delivery[]>(initialRows || []);
   /** Chuỗi đang gõ (giữ dấu phẩy). Key: p-{idx} KH giao, a-{idx} Thực giao */
   const [qtyDisp, setQtyDisp] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(!initialRows);
+  // Khớp điều kiện của effect tải bên dưới: initialRows rỗng ([]) = chưa có dữ liệu → đang tải
+  // (tránh một khung hình "chưa có dòng giao" với nút Lưu đang bật trước khi effect chạy).
+  const [loading, setLoading] = useState(!(initialRows && initialRows.length));
+  /**
+   * Lỗi TẢI danh sách giao hàng. Khi có lỗi: KHÔNG cho lưu (savePlan xóa mềm giao hàng cũ
+   * không có trong `rows`; coi lỗi tải là rỗng rồi Lưu sẽ làm mất kế hoạch giao).
+   */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [tyleChiahet, setTyleChiahet] = useState(Number(summary.tyleChiahet) || 0);
 
@@ -216,26 +225,31 @@ export function DeliveryEditorModal({
             }))
           : initialRows
       );
+      setLoadError(null);
       setLoading(false);
       return;
     }
     let cancelled = false;
     (async () => {
       setLoading(true);
+      setLoadError(null);
       setRows([]); // không giữ rows chi tiết trước trong lúc fetch
       try {
-        const token = localStorage.getItem("token");
         const qs = new URLSearchParams({
           detailId: summary.detailId,
           year: String(resolvePayloadYear(summary)),
           pageSize: "100",
         });
-        const res = await fetch(`/api/v1/deliveries?${qs}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const json = await res.json();
-        const list: Delivery[] = json.data?.items || json.data || [];
+        const res = await fetchJson<unknown>(`/api/v1/deliveries?${qs}`);
         if (cancelled) return;
+        if (!res.ok) {
+          // Lỗi tải ≠ "chưa có dòng giao": giữ rows rỗng nhưng KHÓA lưu.
+          setLoadError(res.failure.message);
+          return;
+        }
+        const list: Delivery[] = Array.isArray(res.data)
+          ? (res.data as Delivery[])
+          : (res.data as { items?: Delivery[] } | undefined)?.items || [];
         setRows(
           mode === "real"
             ? list.map((r) => {
@@ -253,8 +267,11 @@ export function DeliveryEditorModal({
               })
             : list
         );
-      } catch {
-        if (!cancelled) setRows([]);
+      } catch (e) {
+        if (!cancelled) {
+          setRows([]);
+          setLoadError((e as Error)?.message || "Không tải được danh sách giao hàng.");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -262,7 +279,7 @@ export function DeliveryEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [summary.detailId, mode, initialRows]);
+  }, [summary.detailId, mode, initialRows, reloadKey]);
 
   const sumTg = rows.reduce((s, r) => s + (Number(r.actualQty) || 0), 0);
   const sumKh = rows.reduce((s, r) => s + (Number(r.plannedQty) || 0), 0);
@@ -275,6 +292,7 @@ export function DeliveryEditorModal({
         : `Xem chi tiết giao hàng: Xe ${summary.vehiclePlate || summary.vehicleId || "—"} | Hàng: ${summary.productName || summary.productId || "—"}`;
 
   async function submitPlan() {
+    if (loadError || loading) return; // chưa tải đủ dữ liệu → không được ghi
     for (const r of rows) {
       const qty = Number(r.plannedQty) || 0;
       if (!(qty > 0)) {
@@ -329,6 +347,7 @@ export function DeliveryEditorModal({
   }
 
   async function submitReal() {
+    if (loadError || loading) return; // chưa tải đủ dữ liệu → không được ghi
     // Validate chia hết client-side trước
     for (const r of rows) {
       const qty = Number(r.actualQty) || 0;
@@ -403,14 +422,14 @@ export function DeliveryEditorModal({
       title={title}
       onClose={() => !busy && onClose()}
       onSubmit={
-        mode === "view" || busy || loading
+        mode === "view" || busy || loading || !!loadError
           ? undefined
           : () => {
               if (mode === "real") void submitReal();
               else void submitPlan();
             }
       }
-      submitDisabled={mode === "view" || busy || loading}
+      submitDisabled={mode === "view" || busy || loading || !!loadError}
       footer={
         mode === "view" ? (
           <button
@@ -423,7 +442,7 @@ export function DeliveryEditorModal({
         ) : (
           <button
             type="button"
-            disabled={busy || loading}
+            disabled={busy || loading || !!loadError}
             onClick={mode === "real" ? submitReal : submitPlan}
             className="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-sm disabled:opacity-50"
             title="Shift+S hoặc Ctrl+Enter"
@@ -473,6 +492,23 @@ export function DeliveryEditorModal({
       {loading ? (
         <div className="text-center text-slate-400 py-6 text-sm">
           Đang tải dòng giao…
+        </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-700 space-y-2"
+        >
+          <div className="font-semibold">
+            Không tải được danh sách giao hàng. Chưa thể lưu.
+          </div>
+          <div>{loadError}</div>
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="px-3 py-1.5 rounded-lg bg-white border border-red-300 font-semibold hover:bg-red-100"
+          >
+            Thử lại
+          </button>
         </div>
       ) : rows.length === 0 ? (
         <div className="text-center text-slate-400 py-6 text-sm">

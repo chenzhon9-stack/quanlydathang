@@ -26,7 +26,10 @@ function preserveLoginEmail() {
 }
 
 /** Session bị revoke / hết hạn → xóa token, về trang login (/) kèm email đã nhớ */
-function handleAuthFailure(res: Response, json: { error?: { code?: string; message?: string } }) {
+export function handleAuthFailure(
+  res: { status: number },
+  json: { error?: { code?: string; message?: string } }
+) {
   if (res.status !== 401) return;
   const code = String(json?.error?.code || "");
   if (

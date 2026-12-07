@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
         | "delivery",
       year: searchParams.get("year") ? Number(searchParams.get("year")) : 2026,
       detailId: searchParams.get("detailId") || undefined,
+      orderId: searchParams.get("orderId") || undefined,
       customerId: searchParams.get("customerId") || undefined,
       withPrice: searchParams.get("withPrice") === "1",
       page: searchParams.get("page") ? Number(searchParams.get("page")) : 1,
