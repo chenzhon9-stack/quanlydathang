@@ -75,3 +75,14 @@ npm run build
 1. Đặt các biến môi trường ở trên (Settings → Environment Variables).
 2. Push lên GitHub, Vercel tự build và deploy.
 3. Sau khi đổi biến `NEXT_PUBLIC_*` phải redeploy (giá trị được nhúng lúc build).
+
+## CI (GitHub Actions)
+
+`.github/workflows/ci.yml` chạy cho mỗi pull request và mỗi lần push vào `main`:
+
+| Job | Làm gì | Chặn merge? |
+|---|---|---|
+| `verify` | `npm ci` → `npm run check:routes` → `npm run test:unit` | Có (khi bật branch protection) |
+| `typecheck` | `npm run typecheck` (`tsc --noEmit`) | Chỉ khi biến repository `TYPECHECK_BLOCKING=true` |
+
+Chạy cục bộ trước khi push: `npm run check:routes && npm run test:unit && npm run typecheck`.
