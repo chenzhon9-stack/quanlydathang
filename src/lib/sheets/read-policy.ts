@@ -129,3 +129,79 @@ export function createSingleFlight(): SingleFlight {
     size: () => inflight.size,
   };
 }
+
+/**
+ * Sheet LỚN (hàng chục nghìn ô): đọc đồng thời nhiều sheet loại này làm mọi lượt đọc (kể cả sheet
+ * 20 dòng) cùng chậm 11–14 giây trên 1 instance lạnh. Chỉ cho đọc từng sheet lớn một lần; sheet nhỏ
+ * không bị giới hạn nên không phải chờ phía sau sheet lớn.
+ */
+export const HEAVY_SHEET_NAMES: ReadonlySet<string> = new Set([
+  "DonHang",
+  "DonHang_Chitiet",
+  "Chitiet_Giaohang",
+  "NCC_CongNo",
+  "AuditLog",
+]);
+
+export function isHeavySheet(sheetName: string): boolean {
+  return HEAVY_SHEET_NAMES.has(sheetName);
+}
+
+export const DEFAULT_HEAVY_CONCURRENCY = 1;
+
+/**
+ * Số lượt đọc sheet lớn chạy cùng lúc trong 1 instance (SHEETS_HEAVY_READ_CONCURRENCY).
+ * Mặc định 1. "0" = tắt giới hạn (Infinity). Giá trị không hợp lệ → mặc định.
+ */
+export function heavyConcurrency(env: Record<string, string | undefined> = {}): number {
+  const raw = env.SHEETS_HEAVY_READ_CONCURRENCY;
+  if (raw == null || String(raw).trim() === "") return DEFAULT_HEAVY_CONCURRENCY;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) return DEFAULT_HEAVY_CONCURRENCY;
+  return n === 0 ? Infinity : n;
+}
+
+export type ReadLimiter = {
+  /** Chạy fn khi có chỗ (FIFO). `waitedMs` = thời gian chờ trong hàng đợi. */
+  run<T>(fn: (info: { waitedMs: number }) => Promise<T>): Promise<T>;
+  stats(): { active: number; queued: number };
+};
+
+/** Semaphore FIFO. max = Infinity → không giới hạn. Lỗi của fn không làm kẹt hàng đợi. */
+export function createReadLimiter(max: number, now: () => number = Date.now): ReadLimiter {
+  let active = 0;
+  const queue: Array<() => void> = [];
+
+  const release = () => {
+    active--;
+    const next = queue.shift();
+    if (next) next();
+  };
+
+  return {
+    run<T>(fn: (info: { waitedMs: number }) => Promise<T>): Promise<T> {
+      const enqueuedAt = now();
+      return new Promise<T>((resolve, reject) => {
+        const start = () => {
+          active++;
+          const waitedMs = now() - enqueuedAt;
+          Promise.resolve()
+            .then(() => fn({ waitedMs }))
+            .then(
+              (v) => {
+                release();
+                resolve(v);
+              },
+              (e) => {
+                release();
+                reject(e);
+              }
+            );
+        };
+        if (active < max) start();
+        else queue.push(start);
+      });
+    },
+    stats: () => ({ active, queued: queue.length }),
+  };
+}

@@ -108,3 +108,9 @@ Chạy cục bộ trước khi push: `npm run check:routes && npm run test:unit 
 - **Xác thực song song**: `verifySession` đọc `User`, `UserRoles`, `RolePermissions` cùng lúc (trước đây nối tiếp).
 - **Retry khi đọc**: 429/500/502/503/504 và lỗi mạng thử lại tối đa 2 lần (chờ ~0,3 s rồi ~0,9 s). Ghi KHÔNG tự thử lại.
 - **Log hiệu năng** (Vercel → Logs): `[perf] sheet read chậm …` (≥ 800 ms), `[perf] verifySession chậm …` (≥ 500 ms), `[sheet-read] retry …`. Đặt `SHEET_CACHE_DEBUG=1` để log mọi lượt đọc kèm ms.
+
+### Giới hạn đọc sheet lớn (Phase 8b)
+
+- `DonHang`, `DonHang_Chitiet`, `Chitiet_Giaohang`, `NCC_CongNo`, `AuditLog` được đọc **từng sheet một lần trong mỗi instance** (hàng đợi FIFO). Sheet nhỏ (danh mục, kế hoạch, công nợ…) không bị giới hạn nên không phải chờ phía sau sheet lớn.
+- Biến `SHEETS_HEAVY_READ_CONCURRENCY`: mặc định `1`; đặt `2` để cho đọc 2 sheet lớn cùng lúc; đặt `0` để tắt hoàn toàn giới hạn (hành vi như Phase 8).
+- Log `(chờ hàng đợi Nms)` cho biết một lượt đọc đã đợi bao lâu trước khi chạy.
