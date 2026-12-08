@@ -1,0 +1,131 @@
+/**
+ * Chính sách ĐỌC Sheets (module thuần, không phụ thuộc googleapis → test được bằng node --test):
+ * - TTL cache theo sheet: danh mục ít đổi giữ lâu hơn dữ liệu giao dịch.
+ * - Retry có backoff cho lỗi tạm thời (429 / 5xx / mất kết nối) — CHỈ dùng cho thao tác đọc.
+ * - Single-flight: các lời gọi đồng thời cùng khóa dùng chung 1 lượt đọc đang chạy.
+ */
+
+export const DEFAULT_TTL_MS = 45_000;
+export const DEFAULT_MASTER_TTL_MS = 300_000;
+
+/**
+ * Sheet danh mục: ít đổi, đọc nhiều. KHÔNG gồm User / UserRoles / RolePermissions (ảnh hưởng quyền,
+ * khóa tài khoản) và KHÔNG gồm DM_GiaMua (giá mua) — các sheet đó giữ TTL mặc định.
+ */
+export const MASTER_SHEET_NAMES: ReadonlySet<string> = new Set([
+  "DM_KhachHang",
+  "DM_Xe",
+  "DM_HangHoa",
+  "DM_NCC",
+  "DM_HinhThucVanTai",
+  "DM_DonViVanTai",
+  "Vung",
+  "NCC_Hanghoa",
+]);
+
+function parseMs(raw: string | undefined, fallback: number): number {
+  // Number("") === 0 sẽ tắt cache nhầm — chuỗi rỗng/không hợp lệ dùng giá trị mặc định.
+  if (raw == null || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return n;
+}
+
+/**
+ * TTL cache (ms) cho 1 sheet. 0 = tắt cache.
+ * - SHEET_CACHE_TTL_MS = 0 tắt cache cho MỌI sheet (kể cả danh mục).
+ * - Danh mục dùng max(TTL chung, SHEET_CACHE_MASTER_TTL_MS).
+ */
+export function cacheTtlFor(
+  sheetName: string,
+  env: Record<string, string | undefined> = {}
+): number {
+  const base = parseMs(env.SHEET_CACHE_TTL_MS, DEFAULT_TTL_MS);
+  if (base === 0) return 0;
+  if (!MASTER_SHEET_NAMES.has(sheetName)) return base;
+  const master = parseMs(env.SHEET_CACHE_MASTER_TTL_MS, DEFAULT_MASTER_TTL_MS);
+  return Math.max(base, master);
+}
+
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRY_NET_CODES = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "EPIPE", "ECONNABORTED"]);
+
+/** Lỗi tạm thời của Google Sheets API / mạng (đọc lại được an toàn). */
+export function isRetryableSheetsError(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const o = e as {
+    code?: unknown;
+    status?: unknown;
+    response?: { status?: unknown };
+  };
+  const nums = [o.code, o.status, o.response?.status].map((v) =>
+    typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v
+  );
+  for (const v of nums) {
+    if (typeof v === "number" && RETRY_STATUS.has(v)) return true;
+  }
+  return typeof o.code === "string" && RETRY_NET_CODES.has(o.code);
+}
+
+/** Độ trễ trước lần thử lại thứ `attempt` (0-based): base * 3^attempt, cộng nhiễu ≤ 25%. */
+export function retryDelayMs(attempt: number, baseMs: number, rand: () => number): number {
+  const d = baseMs * Math.pow(3, Math.max(0, attempt));
+  return Math.round(d + d * 0.25 * rand());
+}
+
+export type RetryOptions = {
+  /** Số lần thử LẠI (không tính lần đầu). Mặc định 2. */
+  retries?: number;
+  baseMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  rand?: () => number;
+  isRetryable?: (e: unknown) => boolean;
+  onRetry?: (info: { attempt: number; delayMs: number; error: unknown }) => void;
+};
+
+export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}): Promise<T> {
+  const retries = opts.retries ?? 2;
+  const baseMs = opts.baseMs ?? 300;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const rand = opts.rand ?? Math.random;
+  const retryable = opts.isRetryable ?? isRetryableSheetsError;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (attempt >= retries || !retryable(e)) throw e;
+      const delayMs = retryDelayMs(attempt, baseMs, rand);
+      opts.onRetry?.({ attempt: attempt + 1, delayMs, error: e });
+      await sleep(delayMs);
+    }
+  }
+}
+
+export type SingleFlight = {
+  run<T>(key: string, fn: () => Promise<T>): Promise<T>;
+  /** Số lượt đang chạy (để test / debug). */
+  size(): number;
+};
+
+/**
+ * Lời gọi đồng thời cùng `key` dùng chung 1 Promise. Xong (thành công HOẶC lỗi) thì xóa khóa
+ * ngay — lỗi KHÔNG bị nhớ, lần gọi sau thử lại từ đầu.
+ */
+export function createSingleFlight(): SingleFlight {
+  const inflight = new Map<string, Promise<unknown>>();
+  return {
+    run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+      const hit = inflight.get(key);
+      if (hit) return hit as Promise<T>;
+      // fn chạy ở microtask kế tiếp (sau inflight.set) nên lỗi ném đồng bộ cũng không để lại khóa mồ côi.
+      const p: Promise<T> = Promise.resolve()
+        .then(fn)
+        .finally(() => {
+          if (inflight.get(key) === p) inflight.delete(key);
+        });
+      inflight.set(key, p);
+      return p;
+    },
+    size: () => inflight.size,
+  };
+}

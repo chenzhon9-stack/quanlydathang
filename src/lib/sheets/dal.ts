@@ -6,9 +6,70 @@ import {
   getSheetCache,
   setSheetCache,
   invalidateSheetCache,
+  getCacheEpoch,
+  sheetCacheKey,
 } from "./sheet-cache";
+import { createSingleFlight, withRetry } from "./read-policy";
 
 export { invalidateSheetCache } from "./sheet-cache";
+
+const readFlights = createSingleFlight();
+/** Lượt đọc chậm hơn ngưỡng này luôn được ghi log (không cần bật debug). */
+const SLOW_READ_MS = 800;
+
+async function fetchSheetRows(
+  sheetName: string,
+  year: number | undefined,
+  range: string | undefined
+): Promise<Record<string, string>[]> {
+  const sheets = getSheetsClient();
+  const spreadsheetId = getSpreadsheetId(year);
+  const a1 = range ? `${sheetName}!${range}` : sheetName;
+  const t0 = Date.now();
+
+  // Đọc là idempotent → thử lại an toàn khi 429 / 5xx / mất kết nối (ghi KHÔNG dùng retry này).
+  const res: { data: { values?: unknown[][] | null } } = await withRetry(
+    () =>
+      sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: a1,
+        valueRenderOption: "UNFORMATTED_VALUE",
+        dateTimeRenderOption: "FORMATTED_STRING",
+      }),
+    {
+      onRetry: ({ attempt, delayMs, error }) =>
+        console.warn(
+          `[sheet-read] retry ${attempt} ${sheetName} sau ${delayMs}ms:`,
+          (error as { message?: string })?.message || error
+        ),
+    }
+  );
+
+  const values = res.data.values || [];
+  let rows: Record<string, string>[] = [];
+  if (values.length >= 2) {
+    const headers = (values[0] as string[]).map((h) => String(h ?? "").trim());
+    rows = values.slice(1).map((row) => {
+      const obj: Record<string, string> = {};
+      headers.forEach((h, i) => {
+        if (!h) return;
+        const cell = row[i];
+        if (cell === null || cell === undefined) obj[h] = "";
+        else if (typeof cell === "number") obj[h] = String(cell);
+        else obj[h] = String(cell).trim();
+      });
+      return obj;
+    });
+  }
+
+  const ms = Date.now() - t0;
+  if (ms >= SLOW_READ_MS) {
+    console.warn(`[perf] sheet read chậm ${year ?? "-"}|${sheetName} n=${rows.length} ${ms}ms`);
+  } else if (process.env.SHEET_CACHE_DEBUG === "1") {
+    console.info(`[perf] sheet read ${year ?? "-"}|${sheetName} n=${rows.length} ${ms}ms`);
+  }
+  return rows;
+}
 
 /** Read a sheet range and return rows as objects keyed by header (row 1). */
 export async function readSheetAsObjects(
@@ -18,58 +79,36 @@ export async function readSheetAsObjects(
   const year = options?.year;
   const useCache = !options?.range && !options?.noCache;
 
-  if (useCache) {
-    const hit = getSheetCache(sheetName, year);
-    if (hit) {
-      if (process.env.SHEET_CACHE_DEBUG === "1") {
-        console.info(`[sheet-cache] HIT ${year ?? "-"}|${sheetName} n=${hit.length}`);
-      }
-      return hit;
-    }
+  if (!useCache) {
+    // noCache / range: luôn đọc mới, KHÔNG nhập chung lượt đọc của request khác
+    // (vd. bộ đếm OTP cần dữ liệu tươi nhất).
+    return fetchSheetRows(sheetName, year, options?.range);
   }
 
-  const sheets = getSheetsClient();
-  const spreadsheetId = getSpreadsheetId(year);
-  const range = options?.range
-    ? `${sheetName}!${options.range}`
-    : sheetName;
-
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId,
-    range,
-    valueRenderOption: "UNFORMATTED_VALUE",
-    dateTimeRenderOption: "FORMATTED_STRING",
-  });
-
-  const values = res.data.values || [];
-  if (values.length < 2) {
-    if (useCache) setSheetCache(sheetName, [], year);
-    return [];
-  }
-
-  const headers = (values[0] as string[]).map((h) =>
-    String(h ?? "").trim()
-  );
-
-  const rows = values.slice(1).map((row) => {
-    const obj: Record<string, string> = {};
-    headers.forEach((h, i) => {
-      if (!h) return;
-      const cell = row[i];
-      if (cell === null || cell === undefined) obj[h] = "";
-      else if (typeof cell === "number") obj[h] = String(cell);
-      else obj[h] = String(cell).trim();
-    });
-    return obj;
-  });
-
-  if (useCache) {
-    setSheetCache(sheetName, rows, year);
+  const hit = getSheetCache(sheetName, year);
+  if (hit) {
     if (process.env.SHEET_CACHE_DEBUG === "1") {
-      console.info(`[sheet-cache] MISS ${year ?? "-"}|${sheetName} n=${rows.length}`);
+      console.info(`[sheet-cache] HIT ${year ?? "-"}|${sheetName} n=${hit.length}`);
     }
+    return hit;
   }
-  return rows;
+
+  // Single-flight: nhiều request cùng cần 1 sheet khi cache trống → chỉ 1 lượt đọc.
+  // Khóa gồm epoch: sau 1 lần ghi/invalidate, lượt đọc mới không nhập chung lượt đọc bắt đầu
+  // trước lần ghi (có thể mang dữ liệu cũ).
+  const startEpoch = getCacheEpoch();
+  const flightKey = `${startEpoch}|${sheetCacheKey(sheetName, year)}`;
+  return readFlights.run(flightKey, async () => {
+    const rows = await fetchSheetRows(sheetName, year, undefined);
+    // Chỉ nạp cache nếu giữa chừng KHÔNG có invalidate (tránh ghi đè dữ liệu mới bằng dữ liệu cũ).
+    if (getCacheEpoch() === startEpoch) {
+      setSheetCache(sheetName, rows, year);
+      if (process.env.SHEET_CACHE_DEBUG === "1") {
+        console.info(`[sheet-cache] MISS ${year ?? "-"}|${sheetName} n=${rows.length}`);
+      }
+    }
+    return rows;
+  });
 }
 
 /** Batch read multiple sheets in one API call. */

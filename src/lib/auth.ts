@@ -1,7 +1,12 @@
 import { createHash, createHmac, timingSafeEqual } from "crypto";
 import { MOCK_USERS } from "@/mocks/data";
 import type { UserContext, AccessScope, Role } from "@/types";
-import { normalizeRole, permissionsForRole, resolvePermissionsFromSheets } from "@/lib/permissions";
+import {
+  normalizeRole,
+  permissionsForRole,
+  prewarmRbacCaches,
+  resolvePermissionsFromSheets,
+} from "@/lib/permissions";
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
@@ -635,13 +640,23 @@ export async function verifySession(
   if (!isSheetsConfigured()) return { ok: true, user: base };
 
   const emailLc = base.email.toLowerCase();
+  const t0 = Date.now();
   try {
-    const found = await findUserRow(emailLc);
+    // User + UserRoles + RolePermissions đọc SONG SONG (trước đây nối tiếp: ~3 lượt đọc lạnh ≈ 2.6s).
+    // Khi cache còn nóng, cả ba trả về ngay.
+    const refreshRoles = String(process.env.AUTH_REFRESH_ROLES || "").trim() !== "0";
+    const [found] = await Promise.all([
+      findUserRow(emailLc),
+      refreshRoles ? prewarmRbacCaches() : Promise.resolve(),
+    ]);
     if (!found) return { ok: false, code: "SESSION_REVOKED" };
     if (sessionRowStatus(payload, found.row, base.email) !== "ok") {
       return { ok: false, code: "SESSION_REVOKED" };
     }
-    return { ok: true, user: await refreshUserContext(base, found.row) };
+    const user = await refreshUserContext(base, found.row);
+    const ms = Date.now() - t0;
+    if (ms >= 500) console.warn(`[perf] verifySession chậm ${ms}ms (${mode})`);
+    return { ok: true, user };
   } catch (e) {
     const stale = userRowCache.get(emailLc);
     const staleSince = stale ? Date.now() - stale.exp : null;

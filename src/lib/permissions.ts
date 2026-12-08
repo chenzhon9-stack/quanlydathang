@@ -174,6 +174,19 @@ async function loadRolePermissionMap(): Promise<Record<string, string[]>> {
 }
 
 /**
+ * Nạp trước (song song) hai sheet RBAC vào cache. verifySession gọi hàm này CÙNG LÚC với việc đọc
+ * sheet User, để 3 lượt đọc lạnh chạy song song thay vì nối tiếp (UserRoles → RolePermissions).
+ * Không bao giờ ném lỗi: lỗi sẽ được xử lý như cũ ở resolvePermissionsFromSheets.
+ */
+export async function prewarmRbacCaches(): Promise<void> {
+  if (!isSheetsConfigured()) return;
+  await Promise.all([
+    readSheetAsObjects(SHEETS.USER_ROLES, {}).catch(() => undefined),
+    loadRolePermissionMap().catch(() => undefined),
+  ]);
+}
+
+/**
  * Effective role từ UserRoles (nếu có) else User.Role.
  * Permissions từ RolePermissions sheet else ROLE_PERMISSIONS (D85).
  * Đồng bộ RBAC_Setup_V21.gs seed matrix.
