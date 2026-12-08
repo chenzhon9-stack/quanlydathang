@@ -13,7 +13,11 @@ import {
   createReadLimiter,
   heavyConcurrency,
   isHeavySheet,
+  pickStale,
+  staleMaxMs,
+  DEFAULT_STALE_MAX_MS,
 } from "../src/lib/sheets/read-policy.ts";
+import { SheetsReadError } from "../src/lib/sheets/read-error.ts";
 
 test("cacheTtlFor: mặc định — giao dịch 45s, danh mục 5 phút", () => {
   assert.equal(cacheTtlFor("DonHang_Chitiet", {}), DEFAULT_TTL_MS);
@@ -48,15 +52,19 @@ test("cacheTtlFor: danh mục không bao giờ ngắn hơn TTL chung", () => {
   assert.equal(cacheTtlFor("DM_Xe", { SHEET_CACHE_MASTER_TTL_MS: "10000" }), DEFAULT_TTL_MS);
 });
 
-test("isRetryableSheetsError: 429/5xx và lỗi mạng thì thử lại; 400/401/403/404 thì không", () => {
-  for (const code of [429, 500, 502, 503, 504]) {
+test("isRetryableSheetsError: 5xx và lỗi mạng thì thử lại; 429 (hạn mức) và 4xx thì KHÔNG", () => {
+  for (const code of [500, 502, 503, 504]) {
     assert.equal(isRetryableSheetsError({ code }), true, String(code));
   }
   assert.equal(isRetryableSheetsError({ response: { status: 503 } }), true);
-  assert.equal(isRetryableSheetsError({ status: 429 }), true);
-  assert.equal(isRetryableSheetsError({ code: "429" }), true);
+  assert.equal(isRetryableSheetsError({ status: 504 }), true);
+  assert.equal(isRetryableSheetsError({ code: "503" }), true);
   assert.equal(isRetryableSheetsError({ code: "ECONNRESET" }), true);
   assert.equal(isRetryableSheetsError({ code: "ETIMEDOUT" }), true);
+  // 429 = "Read requests per minute per user": retry ngay chỉ tốn thêm hạn mức
+  assert.equal(isRetryableSheetsError({ code: 429 }), false);
+  assert.equal(isRetryableSheetsError({ response: { status: 429 } }), false);
+  assert.equal(isRetryableSheetsError({ code: "429" }), false);
   for (const code of [400, 401, 403, 404]) {
     assert.equal(isRetryableSheetsError({ code }), false, String(code));
   }
@@ -87,7 +95,7 @@ test("withRetry: lỗi tạm thời 2 lần rồi thành công", async () => {
   const v = await withRetry(
     async () => {
       calls++;
-      if (calls < 3) throw { code: 429 };
+      if (calls < 3) throw { code: 503 };
       return "ok";
     },
     {
@@ -305,4 +313,57 @@ test("readLimiter: waitedMs phản ánh thời gian chờ hàng đợi", async (
   g.resolve();
   assert.equal(await first, 0);
   assert.equal(await second, 750);
+});
+
+test("withRetry: 429 hạn mức → ném ngay, không thử lại (không tốn thêm hạn mức)", async () => {
+  let calls = 0;
+  const err = { code: 429 };
+  await assert.rejects(
+    withRetry(async () => (calls++, Promise.reject(err)), { sleep: async () => {} }),
+    (e) => e === err
+  );
+  assert.equal(calls, 1);
+});
+
+test("staleMaxMs: mặc định 10 phút; 0 = tắt; sai → mặc định", () => {
+  assert.equal(staleMaxMs({}), DEFAULT_STALE_MAX_MS);
+  assert.equal(DEFAULT_STALE_MAX_MS, 600_000);
+  assert.equal(staleMaxMs({ SHEET_STALE_MAX_MS: "0" }), 0);
+  assert.equal(staleMaxMs({ SHEET_STALE_MAX_MS: "120000" }), 120_000);
+  assert.equal(staleMaxMs({ SHEET_STALE_MAX_MS: "" }), DEFAULT_STALE_MAX_MS);
+  assert.equal(staleMaxMs({ SHEET_STALE_MAX_MS: "x" }), DEFAULT_STALE_MAX_MS);
+});
+
+test("pickStale: bản cũ trong hạn thì dùng được, kèm tuổi", () => {
+  const entry = { at: 1_000, rows: ["a"] };
+  const r = pickStale(entry, 1_000 + 120_000, 45_000, 600_000);
+  assert.deepEqual(r, { rows: ["a"], ageMs: 120_000 });
+});
+
+test("pickStale: quá hạn staleMax → null", () => {
+  const entry = { at: 0, rows: ["a"] };
+  assert.equal(pickStale(entry, 600_001, 45_000, 600_000), null);
+  assert.notEqual(pickStale(entry, 600_000, 45_000, 600_000), null);
+});
+
+test("pickStale: không có entry / cache tắt (ttl=0) / staleMax=0 → null", () => {
+  assert.equal(pickStale(undefined, 10, 45_000, 600_000), null);
+  assert.equal(pickStale(null, 10, 45_000, 600_000), null);
+  assert.equal(pickStale({ at: 0, rows: [] }, 10, 0, 600_000), null);
+  assert.equal(pickStale({ at: 0, rows: [] }, 10, 45_000, 0), null);
+});
+
+test("pickStale: đồng hồ lùi (age < 0) → null", () => {
+  assert.equal(pickStale({ at: 5_000, rows: [] }, 1_000, 45_000, 600_000), null);
+});
+
+test("SheetsReadError: không có `code` (route sẽ trả 500, không phải 400), giữ tên sheet và nguyên nhân", () => {
+  const cause = { code: 429, message: "Quota exceeded" };
+  const e = new SheetsReadError("Chitiet_Giaohang", cause);
+  assert.ok(e instanceof Error);
+  assert.equal(e.name, "SheetsReadError");
+  assert.equal(e.sheet, "Chitiet_Giaohang");
+  assert.equal(e.code, undefined);
+  assert.equal(e.cause, cause);
+  assert.match(e.message, /Chitiet_Giaohang/);
 });

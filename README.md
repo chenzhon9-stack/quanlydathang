@@ -106,7 +106,7 @@ Chạy cục bộ trước khi push: `npm run check:routes && npm run test:unit 
 - **Single-flight**: nhiều request cùng cần 1 sheet khi cache trống chỉ tạo 1 lượt đọc (`src/lib/sheets/read-policy.ts`, dùng trong `dal.ts`). Lượt đọc `noCache`/`range` không nhập chung (cần dữ liệu tươi, vd. đếm OTP).
 - **Cache theo tầng**: sheet giao dịch giữ `SHEET_CACHE_TTL_MS` (mặc định 45 giây); sheet danh mục (`DM_KhachHang`, `DM_Xe`, `DM_HangHoa`, `DM_NCC`, `DM_HinhThucVanTai`, `DM_DonViVanTai`, `Vung`, `NCC_Hanghoa`) giữ `SHEET_CACHE_MASTER_TTL_MS` (mặc định 300000 = 5 phút). `User`, `UserRoles`, `RolePermissions`, `DM_GiaMua` KHÔNG thuộc nhóm danh mục. `SHEET_CACHE_TTL_MS=0` tắt cache mọi sheet. Sau mỗi lần ghi trên instance, cache sheet đó được xóa như trước; instance khác thấy thay đổi sau tối đa TTL.
 - **Xác thực song song**: `verifySession` đọc `User`, `UserRoles`, `RolePermissions` cùng lúc (trước đây nối tiếp).
-- **Retry khi đọc**: 429/500/502/503/504 và lỗi mạng thử lại tối đa 2 lần (chờ ~0,3 s rồi ~0,9 s). Ghi KHÔNG tự thử lại.
+- **Retry khi đọc**: 500/502/503/504 và lỗi mạng thử lại tối đa 2 lần (chờ ~0,3 s rồi ~0,9 s). 429 (hạn mức đọc theo phút) KHÔNG retry (Phase 8c). Ghi KHÔNG tự thử lại.
 - **Log hiệu năng** (Vercel → Logs): `[perf] sheet read chậm …` (≥ 800 ms), `[perf] verifySession chậm …` (≥ 500 ms), `[sheet-read] retry …`. Đặt `SHEET_CACHE_DEBUG=1` để log mọi lượt đọc kèm ms.
 
 ### Giới hạn đọc sheet lớn (Phase 8b)
@@ -114,3 +114,8 @@ Chạy cục bộ trước khi push: `npm run check:routes && npm run test:unit 
 - `DonHang`, `DonHang_Chitiet`, `Chitiet_Giaohang`, `NCC_CongNo`, `AuditLog` được đọc **từng sheet một lần trong mỗi instance** (hàng đợi FIFO). Sheet nhỏ (danh mục, kế hoạch, công nợ…) không bị giới hạn nên không phải chờ phía sau sheet lớn.
 - Biến `SHEETS_HEAVY_READ_CONCURRENCY`: mặc định `1`; đặt `2` để cho đọc 2 sheet lớn cùng lúc; đặt `0` để tắt hoàn toàn giới hạn (hành vi như Phase 8).
 - Log `(chờ hàng đợi Nms)` cho biết một lượt đọc đã đợi bao lâu trước khi chạy.
+
+### Khi Sheets lỗi: không dữ liệu giả, dùng bản cũ (Phase 8c)
+
+- `DeliveryRepository`, `DetailRepository`, `OrderRepository`: khi Sheets ĐÃ cấu hình mà đọc lỗi (vd. 429 "Read requests per minute per user") thì **ném `SheetsReadError`** (API trả 500, giao diện hiện cảnh báo + nút thử lại) — trước đây trả dữ liệu mock hoặc danh sách rỗng với mã 200. Mock chỉ còn khi Sheets chưa cấu hình (dev).
+- **stale-if-error**: nếu còn bản cache cũ ≤ `SHEET_STALE_MAX_MS` (mặc định 600000 = 10 phút; `0` = tắt) thì dùng bản đó khi đọc lỗi (log `[sheet-cache] STALE-ON-ERROR`). Sau mỗi lần ghi cache sheet đó bị xóa, nên không bao giờ trả dữ liệu trước-khi-ghi.

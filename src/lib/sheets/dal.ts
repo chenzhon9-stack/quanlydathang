@@ -7,6 +7,7 @@ import {
   setSheetCache,
   invalidateSheetCache,
   getCacheEpoch,
+  getStaleSheetCache,
   sheetCacheKey,
 } from "./sheet-cache";
 import {
@@ -121,7 +122,22 @@ export async function readSheetAsObjects(
   const startEpoch = getCacheEpoch();
   const flightKey = `${startEpoch}|${sheetCacheKey(sheetName, year)}`;
   return readFlights.run(flightKey, async () => {
-    const rows = await fetchSheetRows(sheetName, year, undefined);
+    let rows: Record<string, string>[];
+    try {
+      rows = await fetchSheetRows(sheetName, year, undefined);
+    } catch (e) {
+      // stale-if-error: Sheets lỗi (429 hạn mức / 5xx / mạng) mà còn bản cũ ≤ SHEET_STALE_MAX_MS
+      // → dùng bản cũ thay vì làm hỏng request. Không có bản cũ → ném lỗi (KHÔNG trả dữ liệu giả).
+      const stale = getStaleSheetCache(sheetName, year);
+      if (stale) {
+        console.warn(
+          `[sheet-cache] STALE-ON-ERROR ${year ?? "-"}|${sheetName} n=${stale.rows.length} tuổi=${Math.round(stale.ageMs / 1000)}s —`,
+          (e as { message?: string })?.message || e
+        );
+        return stale.rows;
+      }
+      throw e;
+    }
     // Chỉ nạp cache nếu giữa chừng KHÔNG có invalidate (tránh ghi đè dữ liệu mới bằng dữ liệu cũ).
     if (getCacheEpoch() === startEpoch) {
       setSheetCache(sheetName, rows, year);
