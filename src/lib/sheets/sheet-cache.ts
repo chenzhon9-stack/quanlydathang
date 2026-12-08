@@ -9,7 +9,7 @@
  */
 
 import { resolveSheetYear } from "./client";
-import { cacheTtlFor } from "./read-policy";
+import { cacheTtlFor, pickStale, staleMaxMs } from "./read-policy";
 
 type CacheEntry = {
   at: number;
@@ -50,10 +50,24 @@ export function getSheetCache(
   const ttl = ttlMs(sheetName);
   if (ttl === 0) return null;
   if (Date.now() - hit.at > ttl) {
-    store.delete(key);
+    // Quá TTL: không trả như dữ liệu tươi. Giữ lại cho stale-if-error cho đến staleMax.
+    if (Date.now() - hit.at > Math.max(staleMaxMs(process.env), ttl)) store.delete(key);
     return null;
   }
   return hit.rows;
+}
+
+/**
+ * Bản cache CŨ (quá TTL nhưng còn trong SHEET_STALE_MAX_MS, mặc định 10 phút) — CHỈ gọi khi đọc
+ * Sheets thất bại (vd. 429 hạn mức). Sau mỗi lần ghi (invalidateSheetCache) bản cũ bị xóa nên
+ * không bao giờ trả dữ liệu trước-khi-ghi.
+ */
+export function getStaleSheetCache(
+  sheetName: string,
+  year?: number
+): { rows: Record<string, string>[]; ageMs: number } | null {
+  const hit = store.get(sheetCacheKey(sheetName, year));
+  return pickStale(hit, Date.now(), ttlMs(sheetName), staleMaxMs(process.env));
 }
 
 export function setSheetCache(

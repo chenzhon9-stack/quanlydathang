@@ -1,3 +1,4 @@
+import { SheetsReadError } from "@/lib/sheets/read-error";
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
@@ -67,8 +68,9 @@ export class DetailRepository {
       }
       return applyFilters(byYear, filter);
     } catch (e) {
-      console.error("[DetailRepository] DonHang_Chitiet failed → mock", e);
-      return applyFilters(getDetailsByYear(year), filter);
+      console.error("[DetailRepository] DonHang_Chitiet lỗi đọc — ném lỗi, KHÔNG dùng mock/rỗng", e);
+      // Sheets đã cấu hình: không bao giờ trả dữ liệu giả hoặc rỗng như thể là thật.
+      throw new SheetsReadError("DonHang_Chitiet", e);
     }
   }
 

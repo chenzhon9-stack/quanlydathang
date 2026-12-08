@@ -47,10 +47,12 @@ export function cacheTtlFor(
   return Math.max(base, master);
 }
 
-const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+// KHÔNG retry 429: đó là hạn mức "Read requests per minute per user" (cửa sổ 1 phút) — thử lại
+// ngay chỉ tốn thêm hạn mức và không có tác dụng. 429 được xử lý bằng stale-if-error (xem pickStale).
+const RETRY_STATUS = new Set([500, 502, 503, 504]);
 const RETRY_NET_CODES = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "EPIPE", "ECONNABORTED"]);
 
-/** Lỗi tạm thời của Google Sheets API / mạng (đọc lại được an toàn). */
+/** Lỗi tạm thời của Google Sheets API / mạng (đọc lại được an toàn). 429 (hạn mức) KHÔNG nằm trong đây. */
 export function isRetryableSheetsError(e: unknown): boolean {
   if (!e || typeof e !== "object") return false;
   const o = e as {
@@ -204,4 +206,27 @@ export function createReadLimiter(max: number, now: () => number = Date.now): Re
     },
     stats: () => ({ active, queued: queue.length }),
   };
+}
+
+export const DEFAULT_STALE_MAX_MS = 600_000;
+
+/** Tuổi tối đa (ms) của bản cache cũ còn được dùng khi lượt đọc mới thất bại. 0 = tắt. */
+export function staleMaxMs(env: Record<string, string | undefined> = {}): number {
+  return parseMs(env.SHEET_STALE_MAX_MS, DEFAULT_STALE_MAX_MS);
+}
+
+/**
+ * stale-if-error: trả về dữ liệu cache đã quá TTL nhưng còn trong `staleMax` — CHỈ dùng khi lượt
+ * đọc mới thất bại (429/5xx/mạng). ttlMs = 0 (cache tắt) hoặc staleMax = 0 → luôn null.
+ */
+export function pickStale<T>(
+  entry: { at: number; rows: T } | undefined | null,
+  nowMs: number,
+  ttl: number,
+  staleMax: number
+): { rows: T; ageMs: number } | null {
+  if (!entry || ttl === 0 || staleMax === 0) return null;
+  const ageMs = nowMs - entry.at;
+  if (ageMs < 0 || ageMs > Math.max(staleMax, ttl)) return null;
+  return { rows: entry.rows, ageMs };
 }

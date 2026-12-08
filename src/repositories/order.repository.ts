@@ -1,3 +1,4 @@
+import { SheetsReadError } from "@/lib/sheets/read-error";
 import { isSheetsConfigured } from "@/lib/sheets/client";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
@@ -93,12 +94,9 @@ export class OrderRepository {
       );
       return applyFilters(byYear, filter);
     } catch (e) {
-      console.error("[OrderRepository] DonHang failed", e);
-      // Đã cấu hình Sheets / production: không đổ mock
-      if (process.env.NODE_ENV === "production" || isSheetsConfigured()) {
-        return [];
-      }
-      return applyFilters(getOrdersByYear(year), filter);
+      console.error("[OrderRepository] DonHang lỗi đọc — ném lỗi, KHÔNG dùng mock/rỗng", e);
+      // Sheets đã cấu hình: không bao giờ trả dữ liệu giả hoặc rỗng như thể là thật.
+      throw new SheetsReadError("DonHang", e);
     }
   }
 
