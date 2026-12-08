@@ -100,3 +100,11 @@ npm run build
 | `typecheck` | `npm run typecheck` (`tsc --noEmit`) | Chỉ khi biến repository `TYPECHECK_BLOCKING=true` |
 
 Chạy cục bộ trước khi push: `npm run check:routes && npm run test:unit && npm run typecheck`.
+
+## Đọc Sheets nhanh & ổn định (Phase 8)
+
+- **Single-flight**: nhiều request cùng cần 1 sheet khi cache trống chỉ tạo 1 lượt đọc (`src/lib/sheets/read-policy.ts`, dùng trong `dal.ts`). Lượt đọc `noCache`/`range` không nhập chung (cần dữ liệu tươi, vd. đếm OTP).
+- **Cache theo tầng**: sheet giao dịch giữ `SHEET_CACHE_TTL_MS` (mặc định 45 giây); sheet danh mục (`DM_KhachHang`, `DM_Xe`, `DM_HangHoa`, `DM_NCC`, `DM_HinhThucVanTai`, `DM_DonViVanTai`, `Vung`, `NCC_Hanghoa`) giữ `SHEET_CACHE_MASTER_TTL_MS` (mặc định 300000 = 5 phút). `User`, `UserRoles`, `RolePermissions`, `DM_GiaMua` KHÔNG thuộc nhóm danh mục. `SHEET_CACHE_TTL_MS=0` tắt cache mọi sheet. Sau mỗi lần ghi trên instance, cache sheet đó được xóa như trước; instance khác thấy thay đổi sau tối đa TTL.
+- **Xác thực song song**: `verifySession` đọc `User`, `UserRoles`, `RolePermissions` cùng lúc (trước đây nối tiếp).
+- **Retry khi đọc**: 429/500/502/503/504 và lỗi mạng thử lại tối đa 2 lần (chờ ~0,3 s rồi ~0,9 s). Ghi KHÔNG tự thử lại.
+- **Log hiệu năng** (Vercel → Logs): `[perf] sheet read chậm …` (≥ 800 ms), `[perf] verifySession chậm …` (≥ 500 ms), `[sheet-read] retry …`. Đặt `SHEET_CACHE_DEBUG=1` để log mọi lượt đọc kèm ms.

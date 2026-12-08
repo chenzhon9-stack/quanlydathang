@@ -9,6 +9,7 @@
  */
 
 import { resolveSheetYear } from "./client";
+import { cacheTtlFor } from "./read-policy";
 
 type CacheEntry = {
   at: number;
@@ -17,15 +18,21 @@ type CacheEntry = {
 
 const store = new Map<string, CacheEntry>();
 
-const DEFAULT_TTL_MS = 45_000;
+/**
+ * TTL theo sheet (xem read-policy.ts): giao dịch 45s (SHEET_CACHE_TTL_MS), danh mục 5 phút
+ * (SHEET_CACHE_MASTER_TTL_MS). Quan trọng: Number("") === 0 → trước đây tắt cache nhầm khi env chưa set.
+ */
+function ttlMs(sheetName: string): number {
+  return cacheTtlFor(sheetName, process.env);
+}
 
-function ttlMs(): number {
-  // Quan trọng: Number("") === 0 → trước đây tắt cache nhầm khi env chưa set.
-  const raw = process.env.SHEET_CACHE_TTL_MS;
-  if (raw == null || String(raw).trim() === "") return DEFAULT_TTL_MS;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) return DEFAULT_TTL_MS;
-  return n;
+/**
+ * Tăng sau mỗi lần invalidate. Lượt đọc bắt đầu TRƯỚC lần ghi (epoch cũ) không được ghi đè cache
+ * bằng dữ liệu cũ, và lượt đọc mới không được nhập chung lượt đọc cũ (xem dal.ts).
+ */
+let epoch = 0;
+export function getCacheEpoch(): number {
+  return epoch;
 }
 
 export function sheetCacheKey(sheetName: string, year?: number): string {
@@ -40,7 +47,7 @@ export function getSheetCache(
   const key = sheetCacheKey(sheetName, year);
   const hit = store.get(key);
   if (!hit) return null;
-  const ttl = ttlMs();
+  const ttl = ttlMs(sheetName);
   if (ttl === 0) return null;
   if (Date.now() - hit.at > ttl) {
     store.delete(key);
@@ -54,7 +61,7 @@ export function setSheetCache(
   rows: Record<string, string>[],
   year?: number
 ): void {
-  const ttl = ttlMs();
+  const ttl = ttlMs(sheetName);
   if (ttl === 0) return;
   store.set(sheetCacheKey(sheetName, year), {
     at: Date.now(),
@@ -67,6 +74,7 @@ export function invalidateSheetCache(
   sheetNames?: string | string[],
   year?: number
 ): void {
+  epoch++;
   if (!sheetNames) {
     store.clear();
     return;
