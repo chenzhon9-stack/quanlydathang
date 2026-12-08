@@ -9,6 +9,10 @@ import {
   MASTER_SHEET_NAMES,
   DEFAULT_TTL_MS,
   DEFAULT_MASTER_TTL_MS,
+  HEAVY_SHEET_NAMES,
+  createReadLimiter,
+  heavyConcurrency,
+  isHeavySheet,
 } from "../src/lib/sheets/read-policy.ts";
 
 test("cacheTtlFor: mặc định — giao dịch 45s, danh mục 5 phút", () => {
@@ -181,4 +185,124 @@ test("singleFlight: lỗi ném đồng bộ trong fn không để lại khóa m�
   );
   assert.equal(sf.size(), 0);
   assert.equal(await sf.run("a", async () => 1), 1);
+});
+
+test("isHeavySheet: 3 sheet giao dịch lớn là nặng; danh mục/xác thực thì không", () => {
+  for (const n of ["DonHang", "DonHang_Chitiet", "Chitiet_Giaohang"]) {
+    assert.equal(isHeavySheet(n), true, n);
+  }
+  for (const n of ["User", "UserRoles", "RolePermissions", "DM_Xe", "DM_HangHoa", "KHSANLUONG", "DM_GiaMua", "PasswordReset"]) {
+    assert.equal(isHeavySheet(n), false, n);
+  }
+  assert.ok(HEAVY_SHEET_NAMES.size >= 3);
+});
+
+test("heavyConcurrency: mặc định 1; 0 = không giới hạn; sai → mặc định", () => {
+  assert.equal(heavyConcurrency({}), 1);
+  assert.equal(heavyConcurrency({ SHEETS_HEAVY_READ_CONCURRENCY: "" }), 1);
+  assert.equal(heavyConcurrency({ SHEETS_HEAVY_READ_CONCURRENCY: "2" }), 2);
+  assert.equal(heavyConcurrency({ SHEETS_HEAVY_READ_CONCURRENCY: "0" }), Infinity);
+  assert.equal(heavyConcurrency({ SHEETS_HEAVY_READ_CONCURRENCY: "abc" }), 1);
+  assert.equal(heavyConcurrency({ SHEETS_HEAVY_READ_CONCURRENCY: "-1" }), 1);
+  assert.equal(heavyConcurrency({ SHEETS_HEAVY_READ_CONCURRENCY: "1.5" }), 1);
+});
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("readLimiter: max=1 chạy lần lượt, đúng thứ tự FIFO", async () => {
+  const lim = createReadLimiter(1);
+  const order = [];
+  const gates = [deferred(), deferred(), deferred()];
+  const ps = gates.map((g, i) =>
+    lim.run(async () => {
+      order.push(`start${i}`);
+      await g.promise;
+      order.push(`end${i}`);
+      return i;
+    })
+  );
+  await tick();
+  assert.deepEqual(lim.stats(), { active: 1, queued: 2 });
+  assert.deepEqual(order, ["start0"]);
+  gates[0].resolve();
+  await tick();
+  assert.deepEqual(order, ["start0", "end0", "start1"]);
+  gates[1].resolve();
+  await tick();
+  gates[2].resolve();
+  assert.deepEqual(await Promise.all(ps), [0, 1, 2]);
+  assert.deepEqual(order, ["start0", "end0", "start1", "end1", "start2", "end2"]);
+  assert.deepEqual(lim.stats(), { active: 0, queued: 0 });
+});
+
+test("readLimiter: không bao giờ vượt max (max=2)", async () => {
+  const lim = createReadLimiter(2);
+  let active = 0;
+  let peak = 0;
+  const gates = Array.from({ length: 6 }, () => deferred());
+  const ps = gates.map((g) =>
+    lim.run(async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await g.promise;
+      active--;
+    })
+  );
+  await tick();
+  assert.equal(active, 2);
+  for (const g of gates) {
+    g.resolve();
+    await tick();
+  }
+  await Promise.all(ps);
+  assert.equal(peak, 2);
+});
+
+test("readLimiter: lỗi (kể cả ném đồng bộ) không làm kẹt hàng đợi", async () => {
+  const lim = createReadLimiter(1);
+  const p1 = lim.run(async () => {
+    throw new Error("boom1");
+  });
+  const p2 = lim.run(() => {
+    throw new Error("boom2 sync");
+  });
+  const p3 = lim.run(async () => "ok");
+  await assert.rejects(p1, /boom1/);
+  await assert.rejects(p2, /boom2 sync/);
+  assert.equal(await p3, "ok");
+  assert.deepEqual(lim.stats(), { active: 0, queued: 0 });
+});
+
+test("readLimiter: max=Infinity chạy tất cả ngay (tắt giới hạn)", async () => {
+  const lim = createReadLimiter(Infinity);
+  let active = 0;
+  const gates = Array.from({ length: 5 }, () => deferred());
+  const ps = gates.map((g) =>
+    lim.run(async () => {
+      active++;
+      await g.promise;
+    })
+  );
+  await tick();
+  assert.equal(active, 5);
+  gates.forEach((g) => g.resolve());
+  await Promise.all(ps);
+});
+
+test("readLimiter: waitedMs phản ánh thời gian chờ hàng đợi", async () => {
+  let t = 1000;
+  const lim = createReadLimiter(1, () => t);
+  const g = deferred();
+  const first = lim.run(async ({ waitedMs }) => (await g.promise, waitedMs));
+  const second = lim.run(async ({ waitedMs }) => waitedMs);
+  await tick();
+  t = 1750;
+  g.resolve();
+  assert.equal(await first, 0);
+  assert.equal(await second, 750);
 });

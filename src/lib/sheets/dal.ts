@@ -9,18 +9,38 @@ import {
   getCacheEpoch,
   sheetCacheKey,
 } from "./sheet-cache";
-import { createSingleFlight, withRetry } from "./read-policy";
+import {
+  createReadLimiter,
+  createSingleFlight,
+  heavyConcurrency,
+  isHeavySheet,
+  withRetry,
+} from "./read-policy";
 
 export { invalidateSheetCache } from "./sheet-cache";
 
 const readFlights = createSingleFlight();
+/** Sheet lớn đọc từng cái một (xem read-policy.ts). SHEETS_HEAVY_READ_CONCURRENCY=0 để tắt. */
+const heavyReads = createReadLimiter(heavyConcurrency(process.env));
 /** Lượt đọc chậm hơn ngưỡng này luôn được ghi log (không cần bật debug). */
 const SLOW_READ_MS = 800;
 
-async function fetchSheetRows(
+function fetchSheetRows(
   sheetName: string,
   year: number | undefined,
   range: string | undefined
+): Promise<Record<string, string>[]> {
+  if (isHeavySheet(sheetName)) {
+    return heavyReads.run(({ waitedMs }) => fetchSheetRowsNow(sheetName, year, range, waitedMs));
+  }
+  return fetchSheetRowsNow(sheetName, year, range, 0);
+}
+
+async function fetchSheetRowsNow(
+  sheetName: string,
+  year: number | undefined,
+  range: string | undefined,
+  waitedMs: number
 ): Promise<Record<string, string>[]> {
   const sheets = getSheetsClient();
   const spreadsheetId = getSpreadsheetId(year);
@@ -63,10 +83,12 @@ async function fetchSheetRows(
   }
 
   const ms = Date.now() - t0;
+  // waitedMs = thời gian chờ hàng đợi sheet lớn (không tính vào ms đọc thật)
+  const queued = waitedMs >= 50 ? ` (chờ hàng đợi ${waitedMs}ms)` : "";
   if (ms >= SLOW_READ_MS) {
-    console.warn(`[perf] sheet read chậm ${year ?? "-"}|${sheetName} n=${rows.length} ${ms}ms`);
-  } else if (process.env.SHEET_CACHE_DEBUG === "1") {
-    console.info(`[perf] sheet read ${year ?? "-"}|${sheetName} n=${rows.length} ${ms}ms`);
+    console.warn(`[perf] sheet read chậm ${year ?? "-"}|${sheetName} n=${rows.length} ${ms}ms${queued}`);
+  } else if (process.env.SHEET_CACHE_DEBUG === "1" || queued) {
+    console.info(`[perf] sheet read ${year ?? "-"}|${sheetName} n=${rows.length} ${ms}ms${queued}`);
   }
   return rows;
 }
