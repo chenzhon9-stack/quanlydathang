@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { resolveScope } from "@/lib/auth";
-import { ReportService } from "@/services/report.service";
+import { UnfinishedVehiclesReport } from "@/services/report-unfinished-vehicles.service";
 import { success, error, jsonResponse } from "@/lib/api";
 
 /**
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     };
 
     const scope = resolveScope(user);
-    const result = await ReportService.getUnfinishedVehicles(
+    const result = await UnfinishedVehiclesReport.run(
       filter,
       user,
       scope
