@@ -58,6 +58,15 @@ export default function XeChuaGiaoPage() {
     const t = setTimeout(() => setQDeb(q), 350);
     return () => clearTimeout(t);
   }, [q]);
+  const [sortBy, setSortBy] = useState<keyof Row | "">("");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  function toggleSort(k: keyof Row) {
+    if (sortBy === k) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortBy(k);
+      setSortDir("asc"); // lần đầu: nhỏ → lớn / A → Z / cũ → mới
+    }
+  }
   const [items, setItems] = useState<Row[]>([]);
   const [summaryByVehicle, setSummaryByVehicle] = useState<VehicleSum[]>([]);
   const [totalRemaining, setTotalRemaining] = useState(0);
@@ -85,6 +94,10 @@ export default function XeChuaGiaoPage() {
           pageSize: "50",
         });
         if (qDeb.trim()) qs.set("q", qDeb.trim());
+        if (sortBy) {
+          qs.set("sortBy", sortBy);
+          qs.set("sortDir", sortDir);
+        }
         const res = await fetch(
           `/api/v1/reports/unfinished-vehicles?${qs}`,
           { headers: { Authorization: `Bearer ${token}` } }
@@ -107,7 +120,7 @@ export default function XeChuaGiaoPage() {
         setLoading(false);
       }
     },
-    [fromDate, toDate, qDeb]
+    [fromDate, toDate, qDeb, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -280,15 +293,105 @@ export default function XeChuaGiaoPage() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="bg-slate-100 text-slate-600 text-xs">
-                  <th className="px-3 py-2 text-left">Ngày đặt</th>
-                  <th className="px-3 py-2 text-left">Mã đơn</th>
-                  <th className="px-3 py-2 text-left">Nhà cung cấp</th>
-                  <th className="px-3 py-2 text-left">Biển số xe</th>
-                  <th className="px-3 py-2 text-left">Hàng hóa</th>
-                  <th className="px-3 py-2 text-right">Số lượng</th>
-                  <th className="px-3 py-2 text-right">Đã giao</th>
-                  <th className="px-3 py-2 text-right">Còn phải giao</th>
-                  <th className="px-3 py-2 text-left">Trạng thái xe</th>
+                  <th
+                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("orderDate")}
+                    aria-sort={sortBy === "orderDate" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Ngày đặt
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "orderDate" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("orderId")}
+                    aria-sort={sortBy === "orderId" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Mã đơn
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "orderId" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("supplierName")}
+                    aria-sort={sortBy === "supplierName" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Nhà cung cấp
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "supplierName" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("vehiclePlate")}
+                    aria-sort={sortBy === "vehiclePlate" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Biển số xe
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "vehiclePlate" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("productName")}
+                    aria-sort={sortBy === "productName" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Hàng hóa
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "productName" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-right cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("quantity")}
+                    aria-sort={sortBy === "quantity" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Số lượng
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "quantity" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-right cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("delivered")}
+                    aria-sort={sortBy === "delivered" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Đã giao
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "delivered" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-right cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("remaining")}
+                    aria-sort={sortBy === "remaining" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Còn phải giao
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "remaining" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("statusLabel")}
+                    aria-sort={sortBy === "statusLabel" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Trạng thái xe
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "statusLabel" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody>

@@ -16,7 +16,13 @@ import { currentYearVN } from "@/lib/sheets/date";
  */
 export class UnfinishedVehiclesReport {
   static async run(
-    filter: ReportFilter & { fromDate?: string; toDate?: string; q?: string },
+    filter: ReportFilter & {
+      fromDate?: string;
+      toDate?: string;
+      q?: string;
+      sortBy?: string;
+      sortDir?: string;
+    },
     user: UserContext,
     scope: AccessScope
   ) {
@@ -194,7 +200,36 @@ export class UnfinishedVehiclesReport {
       );
     }
 
+    // Sắp xếp phía server (trước khi phân trang) — mặc định: ngày đặt mới → cũ
+    const SORT_KEYS = [
+      "orderDate",
+      "orderId",
+      "supplierName",
+      "vehiclePlate",
+      "productName",
+      "quantity",
+      "delivered",
+      "remaining",
+      "statusLabel",
+    ] as const;
+    type SortKey = (typeof SORT_KEYS)[number];
+    const sortBy = SORT_KEYS.find((k) => k === filter.sortBy) as
+      | SortKey
+      | undefined;
+    const dir = filter.sortDir === "asc" ? 1 : -1;
     rows.sort((a, b) => {
+      if (sortBy) {
+        const av = a[sortBy];
+        const bv = b[sortBy];
+        const c =
+          typeof av === "number" && typeof bv === "number"
+            ? av - bv
+            : String(av ?? "").localeCompare(String(bv ?? ""), "vi", {
+                numeric: true,
+                sensitivity: "base",
+              });
+        if (c !== 0) return c * dir;
+      }
       const dcmp = (b.orderDate || "").localeCompare(a.orderDate || "");
       if (dcmp !== 0) return dcmp;
       const o = a.orderId.localeCompare(b.orderId);
