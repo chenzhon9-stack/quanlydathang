@@ -117,7 +117,7 @@ export class DeliveryService {
 
     // Enrich trước để có orderId / orderDate từ CT (GH không có MaDon)
     const year = filter.year ?? currentYearVN();
-        const [khMap, xeMap, hhMap, details, htvtMap, nccSend, dvtMap, xeDvt] = await Promise.all([
+        const [khMap, xeMap, hhMap, details, htvtMap, nccSend, dvtMap, xeDvt, nccNameMap] = await Promise.all([
       MasterRepository.khNames().catch(() => ({} as Record<string, string>)),
       MasterRepository.xeNames().catch(() => ({} as Record<string, string>)),
       MasterRepository.hhNames().catch(() => ({} as Record<string, string>)),
@@ -126,6 +126,7 @@ export class DeliveryService {
       MasterRepository.nccSendMethods().catch(() => ({} as Record<string, string>)),
       MasterRepository.dvtNames().catch(() => ({} as Record<string, string>)),
       MasterRepository.xeDvtMap().catch(() => ({} as Record<string, string>)),
+      MasterRepository.nccNames().catch(() => ({} as Record<string, string>)),
     ]);
     const resolveSend = (sid?: string) => {
       const k = String(sid || "").trim();
@@ -223,6 +224,7 @@ export class DeliveryService {
         isDuyenHa: !!(ct as { isDuyenHa?: boolean } | undefined)?.isDuyenHa || d.isDuyenHa,
         orderId: d.orderId || ct?.orderId || undefined,
         supplierId,
+        supplierName: supplierId ? nccNameMap[supplierId] || undefined : undefined,
         // Hình thức gửi đơn (NCC) — map 1 lần từ nccSend, không gọi Sheet theo từng dòng
         sendMethod: d.sendMethod || resolveSend(supplierId) || "",
       };

@@ -139,6 +139,8 @@ export interface Delivery {
   orderFile?: string;
   /** MaNCC từ CT — scope MANAGEMENT/UNION */
   supplierId?: string;
+  /** Tên NCC (DM_NCC) — chỉ để hiển thị / tìm kiếm */
+  supplierName?: string;
   customerId: string;
   customerName?: string;
   customerDetail?: string;
