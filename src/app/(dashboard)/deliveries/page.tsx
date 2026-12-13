@@ -342,6 +342,10 @@ export default function DeliveriesPage() {
         d.vehicleId || "",
         d.productName || "",
         d.productId || "",
+        // Khớp báo cáo "Xe chưa giao hết": tìm cả theo NCC + hình thức vận tải
+        d.supplierId || "",
+        d.supplierName || "",
+        d.transportTypeName || "",
         String(d.detailStatus || ""),
         String(d.plannedQty),
         String(d.actualQty ?? ""),
@@ -560,7 +564,7 @@ export default function DeliveriesPage() {
       <ListToolbar
         search={search}
         onSearch={setSearch}
-        searchPlaceholder="Tìm (Và: + · Hoặc: ; · Loại: <>) — mã GH, CT, khách, biển số, hàng…"
+        searchPlaceholder="Tìm (Và: + · Hoặc: ; · Loại: <>) — mã đơn/GH/CT, biển số, hàng, NCC, khách…"
         statuses={[
           { key: "ALL", label: "Tất cả" },
           { key: "NEW", label: "Mới tạo" },
