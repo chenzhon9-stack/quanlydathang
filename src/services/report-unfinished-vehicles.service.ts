@@ -4,6 +4,7 @@ import { hasPermission } from "@/lib/auth";
 import { applyListScopeFilter } from "@/lib/scope";
 import { ReportRepository } from "@/repositories/report.repository";
 import { MasterRepository } from "@/repositories/master.repository";
+import { matchSearchVn } from "@/lib/vn-search";
 import { currentYearVN } from "@/lib/sheets/date";
 
 /**
@@ -163,19 +164,6 @@ export class UnfinishedVehiclesReport {
       });
     }
 
-    if (filter.q) {
-      const q = String(filter.q).trim().toLowerCase();
-      if (q) {
-        rows = rows.filter(
-          (r) =>
-            r.orderId.toLowerCase().includes(q) ||
-            r.vehicleId.toLowerCase().includes(q) ||
-            r.productId.toLowerCase().includes(q) ||
-            r.supplierId.toLowerCase().includes(q)
-        );
-      }
-    }
-
     const [nccMap, hhMap, xeMap] = await Promise.all([
       MasterRepository.nccNames(),
       MasterRepository.hhNames(),
@@ -188,19 +176,22 @@ export class UnfinishedVehiclesReport {
       vehiclePlate: xeMap[r.vehicleId] || r.vehicleId,
     }));
 
-    if (filter.q) {
-      const q = String(filter.q).trim().toLowerCase();
-      if (q) {
-        rows = rows.filter(
-          (r) =>
-            r.orderId.toLowerCase().includes(q) ||
-            r.vehiclePlate.toLowerCase().includes(q) ||
-            r.productName.toLowerCase().includes(q) ||
-            r.supplierName.toLowerCase().includes(q) ||
-            r.vehicleId.toLowerCase().includes(q) ||
-            r.productId.toLowerCase().includes(q)
-        );
-      }
+    if (filter.q && String(filter.q).trim()) {
+      const q = String(filter.q);
+      rows = rows.filter((r) =>
+        matchSearchVn(
+          [
+            r.orderId,
+            r.vehiclePlate,
+            r.vehicleId,
+            r.productName,
+            r.productId,
+            r.supplierName,
+            r.supplierId,
+          ].join(" "),
+          q
+        )
+      );
     }
 
     rows.sort((a, b) => {

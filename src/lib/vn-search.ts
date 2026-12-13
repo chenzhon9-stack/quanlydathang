@@ -124,7 +124,15 @@ export function matchesKeyword(
  * "bim son" tìm cụm substring. Muốn AND từng từ: "bim + son".
  */
 export function matchSearchVn(haystack: string, query: string): boolean {
-  return matchesKeyword(haystack, query);
+  if (matchesKeyword(haystack, query)) return true;
+  // Dự phòng cho truy vấn thường (không toán tử): bỏ khoảng trắng/dấu câu hai phía
+  // để "29c12345" khớp "29C-123.45", "bimson" khớp "Bỉm Sơn".
+  const kw = String(query ?? "");
+  if (!kw.trim() || /[;+]|<>/.test(kw)) return false;
+  const compact = (v: string) => normalizeSearchText(v).replace(/[^a-z0-9]/g, "");
+  const ck = compact(kw);
+  if (ck.length < 3) return false;
+  return compact(String(haystack ?? "")).includes(ck);
 }
 
 /** Ghép cột thành haystack — parity V21 buildRowHaystack */
