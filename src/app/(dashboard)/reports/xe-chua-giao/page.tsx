@@ -53,6 +53,11 @@ export default function XeChuaGiaoPage() {
   const [fromDate, setFromDate] = useState(range0.from);
   const [toDate, setToDate] = useState(range0.to);
   const [q, setQ] = useState("");
+  const [qDeb, setQDeb] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQDeb(q), 350);
+    return () => clearTimeout(t);
+  }, [q]);
   const [items, setItems] = useState<Row[]>([]);
   const [summaryByVehicle, setSummaryByVehicle] = useState<VehicleSum[]>([]);
   const [totalRemaining, setTotalRemaining] = useState(0);
@@ -79,7 +84,7 @@ export default function XeChuaGiaoPage() {
           page: String(p),
           pageSize: "50",
         });
-        if (q.trim()) qs.set("q", q.trim());
+        if (qDeb.trim()) qs.set("q", qDeb.trim());
         const res = await fetch(
           `/api/v1/reports/unfinished-vehicles?${qs}`,
           { headers: { Authorization: `Bearer ${token}` } }
@@ -102,7 +107,7 @@ export default function XeChuaGiaoPage() {
         setLoading(false);
       }
     },
-    [fromDate, toDate, q]
+    [fromDate, toDate, qDeb]
   );
 
   useEffect(() => {
