@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
       toDate: searchParams.get("toDate") || undefined,
       supplierId: searchParams.get("supplierId") || undefined,
       q: searchParams.get("q") || undefined,
+      transportTypeId: searchParams.get("transportTypeId") || undefined,
       sortBy: searchParams.get("sortBy") || undefined,
       sortDir: searchParams.get("sortDir") || undefined,
       page: searchParams.get("page") ? Number(searchParams.get("page")) : 1,

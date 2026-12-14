@@ -6,6 +6,7 @@ import { ReportRepository } from "@/repositories/report.repository";
 import { MasterRepository } from "@/repositories/master.repository";
 import { matchSearchVn } from "@/lib/vn-search";
 import { currentYearVN } from "@/lib/sheets/date";
+import { transportSub } from "@/lib/transport-sub";
 
 /**
  * Báo cáo xe chưa giao hết hàng
@@ -20,6 +21,8 @@ export class UnfinishedVehiclesReport {
       fromDate?: string;
       toDate?: string;
       q?: string;
+      /** Lọc theo Hình thức vận tải (MaHTVT; "__NONE__" = chưa có) */
+      transportTypeId?: string;
       sortBy?: string;
       sortDir?: string;
     },
@@ -85,6 +88,7 @@ export class UnfinishedVehiclesReport {
           toDate: to,
           yearsCT,
           yearsGH: [] as number[],
+          transportTypes: [] as { id: string; label: string }[],
           summaryByVehicle: [] as {
             vehiclePlate: string;
             remaining: number;
@@ -132,6 +136,8 @@ export class UnfinishedVehiclesReport {
       vehiclePlate: string;
       productId: string;
       productName: string;
+      transportTypeId: string;
+      transportType: string;
       quantity: number;
       delivered: number;
       remaining: number;
@@ -162,6 +168,8 @@ export class UnfinishedVehiclesReport {
         vehiclePlate: "",
         productId: d.productId || "",
         productName: "",
+        transportTypeId: String(d.transportTypeId || "").trim(),
+        transportType: "",
         quantity: qty,
         delivered: Math.round(delivered * 1000) / 1000,
         remaining,
@@ -170,17 +178,42 @@ export class UnfinishedVehiclesReport {
       });
     }
 
-    const [nccMap, hhMap, xeMap] = await Promise.all([
+    const [nccMap, hhMap, xeMap, htvtMap] = await Promise.all([
       MasterRepository.nccNames(),
       MasterRepository.hhNames(),
       MasterRepository.xeNames(),
+      MasterRepository.htvtNames().catch(() => ({} as Record<string, string>)),
     ]);
     rows = rows.map((r) => ({
       ...r,
       supplierName: nccMap[r.supplierId] || r.supplierId,
       productName: hhMap[r.productId] || r.productId,
       vehiclePlate: xeMap[r.vehicleId] || r.vehicleId,
+      transportType: transportSub({
+        transportTypeId: r.transportTypeId,
+        transportTypeName: htvtMap[r.transportTypeId] || r.transportTypeId,
+      }),
     }));
+
+    // Danh sách lựa chọn lọc (trước khi lọc HTVT / tìm kiếm)
+    const htvtOptions = Array.from(
+      rows
+        .reduce((m, r) => {
+          const id = r.transportTypeId || "__NONE__";
+          if (!m.has(id)) m.set(id, r.transportType || "(Chưa có)");
+          return m;
+        }, new Map<string, string>())
+        .entries()
+    )
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+
+    if (filter.transportTypeId) {
+      const want = String(filter.transportTypeId).trim();
+      rows = rows.filter(
+        (r) => (r.transportTypeId || "__NONE__") === want
+      );
+    }
 
     if (filter.q && String(filter.q).trim()) {
       const q = String(filter.q);
@@ -190,6 +223,7 @@ export class UnfinishedVehiclesReport {
             r.orderId,
             r.vehiclePlate,
             r.vehicleId,
+            r.transportType,
             r.productName,
             r.productId,
             r.supplierName,
@@ -203,9 +237,8 @@ export class UnfinishedVehiclesReport {
     // Sắp xếp phía server (trước khi phân trang) — mặc định: ngày đặt mới → cũ
     const SORT_KEYS = [
       "orderDate",
-      "orderId",
-      "supplierName",
       "vehiclePlate",
+      "transportType",
       "productName",
       "quantity",
       "delivered",
@@ -276,6 +309,7 @@ export class UnfinishedVehiclesReport {
         toDate: to,
         yearsCT,
         yearsGH,
+        transportTypes: htvtOptions,
         summaryByVehicle,
         totalRemaining:
           Math.round(rows.reduce((s, r) => s + r.remaining, 0) * 1000) / 1000,
