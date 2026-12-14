@@ -13,6 +13,8 @@ type Row = {
   vehiclePlate: string;
   productId: string;
   productName: string;
+  transportTypeId: string;
+  transportType: string;
   quantity: number;
   delivered: number;
   remaining: number;
@@ -67,6 +69,8 @@ export default function XeChuaGiaoPage() {
       setSortDir("asc"); // lần đầu: nhỏ → lớn / A → Z / cũ → mới
     }
   }
+  const [transportTypeId, setTransportTypeId] = useState("");
+  const [htvtOptions, setHtvtOptions] = useState<{ id: string; label: string }[]>([]);
   const [items, setItems] = useState<Row[]>([]);
   const [summaryByVehicle, setSummaryByVehicle] = useState<VehicleSum[]>([]);
   const [totalRemaining, setTotalRemaining] = useState(0);
@@ -94,6 +98,7 @@ export default function XeChuaGiaoPage() {
           pageSize: "50",
         });
         if (qDeb.trim()) qs.set("q", qDeb.trim());
+        if (transportTypeId) qs.set("transportTypeId", transportTypeId);
         if (sortBy) {
           qs.set("sortBy", sortBy);
           qs.set("sortDir", sortDir);
@@ -111,6 +116,7 @@ export default function XeChuaGiaoPage() {
         }
         setItems(json.data || []);
         setMeta(json.meta || {});
+        setHtvtOptions(json.meta?.transportTypes || []);
         setSummaryByVehicle(json.meta?.summaryByVehicle || []);
         setTotalRemaining(Number(json.meta?.totalRemaining) || 0);
         setPage(p);
@@ -120,7 +126,7 @@ export default function XeChuaGiaoPage() {
         setLoading(false);
       }
     },
-    [fromDate, toDate, qDeb, sortBy, sortDir]
+    [fromDate, toDate, qDeb, sortBy, sortDir, transportTypeId]
   );
 
   useEffect(() => {
@@ -130,9 +136,8 @@ export default function XeChuaGiaoPage() {
   function exportCsv() {
     const headers = [
       "Ngày đặt",
-      "Mã đơn",
-      "Nhà cung cấp",
       "Biển số xe",
+      "Hình thức vận tải",
       "Hàng hóa",
       "Số lượng",
       "Đã giao",
@@ -144,9 +149,8 @@ export default function XeChuaGiaoPage() {
       lines.push(
         [
           fmtDate(r.orderDate),
-          r.orderId,
-          `"${(r.supplierName || "").replace(/"/g, '""')}"`,
           r.vehiclePlate,
+          `"${(r.transportType || "").replace(/"/g, '""')}"`,
           `"${(r.productName || "").replace(/"/g, '""')}"`,
           r.quantity,
           r.delivered,
@@ -229,12 +233,25 @@ export default function XeChuaGiaoPage() {
             Xuất CSV
           </button>
         </div>
-        <div>
+        <div className="flex gap-2">
+          <select
+            value={transportTypeId}
+            onChange={(e) => setTransportTypeId(e.target.value)}
+            className="px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white shadow-sm focus:ring-2 focus:ring-sky-400 focus:outline-none"
+            aria-label="Lọc theo hình thức vận tải"
+          >
+            <option value="">Tất cả hình thức vận tải</option>
+            {htvtOptions.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Tìm mã đơn, biển số, hàng hóa, NCC…"
-            className="w-full min-w-0 px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white shadow-sm focus:ring-2 focus:ring-sky-400 focus:outline-none"
+            className="flex-1 w-full min-w-0 px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white shadow-sm focus:ring-2 focus:ring-sky-400 focus:outline-none"
           />
         </div>
         <p className="text-[11px] text-slate-400">
@@ -304,28 +321,8 @@ export default function XeChuaGiaoPage() {
                       {sortBy === "orderDate" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
                     </span>
                   </th>
-                  <th
-                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
-                    onClick={() => toggleSort("orderId")}
-                    aria-sort={sortBy === "orderId" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                    title="Bấm để sắp xếp"
-                  >
-                    Mã đơn
-                    <span className="ml-1 text-[10px] text-slate-400">
-                      {sortBy === "orderId" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
-                    </span>
-                  </th>
-                  <th
-                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
-                    onClick={() => toggleSort("supplierName")}
-                    aria-sort={sortBy === "supplierName" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                    title="Bấm để sắp xếp"
-                  >
-                    Nhà cung cấp
-                    <span className="ml-1 text-[10px] text-slate-400">
-                      {sortBy === "supplierName" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
-                    </span>
-                  </th>
+                  
+                  
                   <th
                     className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
                     onClick={() => toggleSort("vehiclePlate")}
@@ -335,6 +332,17 @@ export default function XeChuaGiaoPage() {
                     Biển số xe
                     <span className="ml-1 text-[10px] text-slate-400">
                       {sortBy === "vehiclePlate" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th
+                    className="px-3 py-2 text-left cursor-pointer select-none whitespace-nowrap hover:text-slate-900"
+                    onClick={() => toggleSort("transportType")}
+                    aria-sort={sortBy === "transportType" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    title="Bấm để sắp xếp"
+                  >
+                    Hình thức vận tải
+                    <span className="ml-1 text-[10px] text-slate-400">
+                      {sortBy === "transportType" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
                     </span>
                   </th>
                   <th
@@ -404,13 +412,10 @@ export default function XeChuaGiaoPage() {
                       {fmtDate(r.orderDate)}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap font-medium">
-                      {r.orderId}
+                      {r.vehiclePlate}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      {r.supplierName}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap font-medium">
-                      {r.vehiclePlate}
+                      {r.transportType || "—"}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {r.productName}
@@ -440,7 +445,7 @@ export default function XeChuaGiaoPage() {
                 {!items.length && (
                   <tr>
                     <td
-                      colSpan={9}
+                      colSpan={8}
                       className="text-center py-10 text-slate-400"
                     >
                       Không có xe còn phải giao trong khoảng ngày đặt đã chọn
