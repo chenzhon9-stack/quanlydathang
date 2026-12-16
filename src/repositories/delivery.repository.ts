@@ -1,5 +1,6 @@
 import { SheetsReadError } from "@/lib/sheets/read-error";
 import { isSheetsConfigured } from "@/lib/sheets/client";
+import { mapRowsMemo } from "@/lib/sheets/map-memo";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
 import { yearOfDate, currentYearVN } from "@/lib/sheets/date";
@@ -50,7 +51,7 @@ export class DeliveryRepository {
 
     try {
       const rows = await readSheetAsObjects(SHEETS.GH, { year });
-      let items = rows.map(mapDeliveryRow).filter((d) => d.deliveryId);
+      let items = mapRowsMemo(rows, mapDeliveryRow, (d) => !!d.deliveryId);
       console.info(
         `[DeliveryRepository] raw=${rows.length} mapped=${items.length} sample=${items[0]?.deliveryId || "-"}`
       );

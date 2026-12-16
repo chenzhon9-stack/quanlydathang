@@ -1,5 +1,6 @@
 import { SheetsReadError } from "@/lib/sheets/read-error";
 import { isSheetsConfigured } from "@/lib/sheets/client";
+import { mapRowsMemo } from "@/lib/sheets/map-memo";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS } from "@/lib/sheets/constants";
 import { yearOfDate, currentYearVN } from "@/lib/sheets/date";
@@ -62,7 +63,7 @@ export class OrderRepository {
         }`
       );
 
-      let orders = rows.map(mapOrderRow).filter((o) => o.orderId);
+      let orders = mapRowsMemo(rows, mapOrderRow, (o) => !!o.orderId);
       console.info(
         `[OrderRepository] after map MaDon=${orders.length} sample=${
           orders[0]?.orderId || "-"
@@ -117,8 +118,7 @@ export class OrderRepository {
     if (!hasEarlier) return out;
     try {
       const ctRows = await readSheetAsObjects(SHEETS.CT, { year });
-      for (const r of ctRows) {
-        const d = mapDetailRow(r);
+      for (const d of mapRowsMemo(ctRows, mapDetailRow)) {
         if (!d.orderId || !d.detailId) continue;
         if (!detailInYearView(d, year)) continue;
         out.add(String(d.orderId).trim().toUpperCase());
@@ -144,7 +144,7 @@ export class OrderRepository {
     } else {
       try {
         const rows = await readSheetAsObjects(SHEETS.DH, { year: y });
-        list = rows.map(mapOrderRow).filter((o) => o.orderId);
+        list = mapRowsMemo(rows, mapOrderRow, (o) => !!o.orderId);
       } catch (e) {
         console.error("[OrderRepository] findById DonHang failed", e);
         return null;

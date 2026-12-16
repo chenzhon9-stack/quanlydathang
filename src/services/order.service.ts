@@ -197,7 +197,10 @@ export class OrderService {
         "@/repositories/detail.repository"
       );
       const allCt = await DetailRepository.findMany({ year: filter.year });
+      // Chỉ cần cờ cho các đơn của TRANG hiện tại — bỏ qua CT của đơn khác
+      const pageOrderIds = new Set(items.map((o) => String(o.orderId || "")));
       for (const d of allCt) {
+        if (!pageOrderIds.has(String(d.orderId || ""))) continue;
         const stRaw = String(d.status || "").trim();
         const st = stRaw.toUpperCase();
         if (st === "DELETE" || stRaw === STATUS_CT.DELETE) continue;

@@ -176,6 +176,32 @@ export class DeliveryService {
       }
     }
 
+    // Lọc SỚM (trước scope + enrich): thu hẹp cả năm → khoảng ngày để các bước map/spread bên dưới
+    // chỉ chạy trên tập nhỏ. Điều kiện y hệt các bộ lọc phía dưới (giữ lại để idempotent) —
+    // ngày đặt = d.orderDate || CT.orderDate; trạng thái = CT.status || d.detailStatus.
+    {
+      const e_from = (fromDate || "").slice(0, 10);
+      const e_to = (toDate || "").slice(0, 10);
+      rows = rows.filter((d) => {
+        const ct = ctById.get(String(d.detailId || "").trim());
+        const st = String(ct?.status || d.detailStatus || "").trim().toUpperCase();
+        if (st) {
+          if (st === "DELETE" || st === "XÓA XE" || st === "XOA XE") return false;
+          if (st.includes("XÓA") || st.includes("XOA XE")) return false;
+        }
+        if (e_from || e_to) {
+          const raw =
+            dateField === "delivery"
+              ? String(d.deliveryDate || "").slice(0, 10)
+              : String(d.orderDate || ct?.orderDate || "").slice(0, 10);
+          if (!raw || raw.length < 10) return false;
+          if (e_from && raw < e_from) return false;
+          if (e_to && raw > e_to) return false;
+        }
+        return true;
+      });
+    }
+
     // V21.07 multi-role: OWNER ∪ MANAGEMENT(NCC) ∪ OWN_CUSTOMER(KH ∪ ĐVVT)
     rows = await applyListScopeFilter(rows, scope, year);
     rows = rows.map((d: Delivery) => {
