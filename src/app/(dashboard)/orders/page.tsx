@@ -39,7 +39,9 @@ function formatSendMethod(raw?: string | null): string {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s+/g, "");
-  if (n.includes("email") || n === "mail" || n.includes("gmail")) return "Email";
+  const hasMail = n.includes("email") || n === "mail" || n.includes("gmail");
+  if (hasMail && n.includes("zalo")) return "Email + Zalo";
+  if (hasMail) return "Email";
   if (n.includes("zalo")) return "Zalo";
   if (n.includes("app") || n.includes("ungdung")) return "APP";
   // Giữ nguyên nếu NCC ghi nhãn khác
