@@ -1,4 +1,5 @@
 import { isSheetsConfigured } from "@/lib/sheets/client";
+import { mapRowsMemo } from "@/lib/sheets/map-memo";
 import { readSheetAsObjects } from "@/lib/sheets/dal";
 import { SHEETS as SheetName } from "@/lib/sheets/constants";
 import { yearOfDate, currentYearVN } from "@/lib/sheets/date";
@@ -71,7 +72,7 @@ export class ReportRepository {
     }
     try {
       const rows = await readSheetAsObjects(SHEETS.orders, { year });
-      const orders = rows.map(mapOrderRow).filter((o) => o.orderId);
+      const orders = mapRowsMemo(rows, mapOrderRow, (o) => !!o.orderId);
       // Hợp đồng năm: khớp OrderRepository — chỉ dòng yearOfDate === year
       return orders.filter((o) => {
         if (!o.orderDate) return false;
@@ -101,7 +102,7 @@ export class ReportRepository {
     }
     try {
       const rows = await readSheetAsObjects(SHEETS.details, { year });
-      return rows.map(mapDetailRow).filter((d) => d.detailId);
+      return mapRowsMemo(rows, mapDetailRow, (d) => !!d.detailId);
     } catch (e) {
       console.error("[ReportRepository] getDetails failed", e);
       return [];
@@ -248,7 +249,7 @@ export class ReportRepository {
     }
     try {
       const rows = await readSheetAsObjects(SHEETS.deliveries, { year });
-      return rows.map(mapDeliveryRow).filter((d) => d.deliveryId);
+      return mapRowsMemo(rows, mapDeliveryRow, (d) => !!d.deliveryId);
     } catch (e) {
       console.error("[ReportRepository] getDeliveries failed", e);
       return [];
