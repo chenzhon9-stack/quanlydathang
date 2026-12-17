@@ -1391,6 +1391,9 @@ export class OrderService {
       .trim();
     const channelHint = (() => {
       if (hinhNorm === "app" || hinhNorm.includes("ung dung")) return "app";
+      // "Email + ZALO": gửi đồng thời 2 kênh (GAS xử lý cả hai)
+      if (hinhNorm.includes("zalo") && (hinhNorm.includes("mail") || hinhNorm.includes("email")))
+        return "email+zalo";
       if (hinhNorm === "zalo") return "zalo";
       if (hinhNorm === "email" || hinhNorm === "mail") return "email";
       if (hinhNorm.includes("zalo")) return "zalo";
@@ -1906,6 +1909,14 @@ export class OrderService {
         if (!zaloUserId) {
           defaultMsg =
             "Hình thức gửi là Zalo nhưng DM_NCC thiếu ZaloUserId — bổ sung mã Zalo NCC rồi gửi lại.";
+        }
+      } else if (channelHint === "email+zalo") {
+        defaultMsg = notified
+          ? "Đã gửi đơn qua Email và Zalo (GAS)."
+          : "GAS đã xử lý đơn — kiểm tra kết quả Email/Zalo (có thể một kênh chưa gửi được).";
+        if (!zaloUserId) {
+          defaultMsg =
+            "Đã gửi Email; DM_NCC thiếu ZaloUserId nên kênh Zalo chưa gửi được — bổ sung mã Zalo NCC.";
         }
       } else if (channelHint === "email") {
         defaultMsg = "Đã gửi đơn qua Email (GAS).";
