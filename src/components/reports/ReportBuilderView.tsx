@@ -385,7 +385,11 @@ export function ReportBuilderView({
   }, [items, deepIds]);
 
   return (
-    <div className="space-y-4 max-w-full">
+    <div
+      className={`space-y-4 max-w-full transition-[padding] duration-200 ${
+        drillCtx ? "sm:pr-[572px]" : ""
+      }`}
+    >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-800">Báo cáo</h2>
