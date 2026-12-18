@@ -391,7 +391,6 @@ export function ReportDrillPanel({
                         <th className="px-2 py-2 text-left">Xe</th>
                         <th className="px-2 py-2 text-left">{cfg.partyLabel}</th>
                         <th className="px-2 py-2 text-left">Hàng hóa</th>
-                        <th className="px-2 py-2 text-left">Mã đơn</th>
                         <th className="px-2 py-2 text-right">
                           {cfg.measureLabel}
                         </th>
@@ -420,9 +419,6 @@ export function ReportDrillPanel({
                           <td className="px-2 py-1.5">
                             {String(r.hangHoa ?? "")}
                           </td>
-                          <td className="px-2 py-1.5 whitespace-nowrap">
-                            {String(r.maDon ?? "")}
-                          </td>
                           <td className="px-2 py-1.5 text-right tabular-nums font-medium">
                             {fmtNum(r[cfg.measure])}
                           </td>
@@ -431,7 +427,7 @@ export function ReportDrillPanel({
                       {!trips.length && (
                         <tr>
                           <td
-                            colSpan={6}
+                            colSpan={5}
                             className="text-center py-8 text-slate-400"
                           >
                             Không có chuyến
@@ -442,7 +438,7 @@ export function ReportDrillPanel({
                     {trips.length > 0 && (
                       <tfoot>
                         <tr className="bg-slate-50 border-t-2 border-slate-200 font-semibold">
-                          <td className="px-2 py-2" colSpan={5}>
+                          <td className="px-2 py-2" colSpan={4}>
                             Tổng ({trips.length} dòng)
                           </td>
                           <td className="px-2 py-2 text-right tabular-nums">
