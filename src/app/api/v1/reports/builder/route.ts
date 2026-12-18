@@ -37,6 +37,17 @@ export async function GET(req: NextRequest) {
     const phanLoai = sp.get("phanLoai");
     if (phanLoai) filters.phanLoai = phanLoai.split(",");
 
+    // Lọc theo MÃ cho các chiều còn lại (drill-down panel)
+    const ids: Record<string, string[]> = {};
+    for (const k of [
+      "ncc", "hangHoa", "phanLoai",
+      "khachHang", "xe", "dvt", "htvt", "maDon",
+      "ngayGiao", "ngayNhan", "ngayDat", "trangThaiDon",
+    ]) {
+      const v = sp.get(k);
+      if (v) ids[k] = v.split(",").map((x) => x.trim()).filter(Boolean);
+    }
+
     const scope = resolveScope(user);
     const result = await ReportBuilderService.run(
       type,
@@ -48,6 +59,7 @@ export async function GET(req: NextRequest) {
         sortBy: sp.get("sortBy") || undefined,
         sortOrder: (sp.get("sortOrder") as "asc" | "desc") || undefined,
         filters: Object.keys(filters).length ? filters : undefined,
+        ids: Object.keys(ids).length ? ids : undefined,
         page: sp.get("page") ? Number(sp.get("page")) : 1,
         pageSize: sp.get("pageSize") ? Number(sp.get("pageSize")) : 100,
       },

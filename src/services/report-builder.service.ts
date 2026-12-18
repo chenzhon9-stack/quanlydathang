@@ -20,6 +20,8 @@ import { isExcludedDetailStatus } from "@/lib/reports/exclude-detail";
 import { ymdDate, currentYearVN } from "@/lib/sheets/date";
 import {
   dynamicGroupBy,
+  DIM_ID_FIELD,
+  HIDDEN_GROUP_DIMS,
   applyDynamicSort,
   REPORT_SCHEMAS,
   type ReportType,
@@ -39,6 +41,8 @@ export interface ReportBuilderParams {
     htvt?: string[];
     phanLoai?: string[];
   };
+  /** Lọc theo MÃ cho mọi chiều (drill-down): { khachHang:["KH01"], xe:[...], ngayGiao:[...] } */
+  ids?: Record<string, string[]>;
   page?: number;
   pageSize?: number;
 }
@@ -131,10 +135,14 @@ export class ReportBuilderService {
     denySalesViewerAccountant(user, type);
 
     const schema = REPORT_SCHEMAS[type];
-    const groupBy =
-      params.groupBy?.filter((k) =>
-        schema.dimensions.some((d) => d.key === k)
-      ) || [...schema.defaultGroupBy];
+    const allTotal = params.groupBy?.length === 1 && params.groupBy[0] === "_all";
+    const groupBy = allTotal
+      ? []
+      : params.groupBy?.filter(
+          (k) =>
+            schema.dimensions.some((d) => d.key === k) ||
+            HIDDEN_GROUP_DIMS.includes(k)
+        ) || [...schema.defaultGroupBy];
     const sortBy = params.sortBy || schema.defaultSort;
     const sortOrder = params.sortOrder || "desc";
 
@@ -151,12 +159,47 @@ export class ReportBuilderService {
     else if (type === "vong_doi")
       raw = await this.buildVongDoi(params, user, scope);
 
+    // Panel chi tiết cần link file đơn: chỉ đọc đơn khi thật sự group theo orderFile
+    if (groupBy.includes("orderFile") && raw.length) {
+      try {
+        const { OrderRepository } = await import("@/repositories/order.repository");
+        const years = await this.yearsFor(params);
+        const fileByOrder = new Map<string, string>();
+        for (const y of years) {
+          const orders = await OrderRepository.findMany({ year: y });
+          for (const o of orders) {
+            if (o.orderId && o.orderFile)
+              fileByOrder.set(String(o.orderId).trim(), String(o.orderFile));
+          }
+        }
+        raw = raw.map((r) =>
+          r.orderFile
+            ? r
+            : { ...r, orderFile: fileByOrder.get(String(r.maDon || "").trim()) || "" }
+        );
+      } catch {
+        /* không có file → PlateLink fallback */
+      }
+    }
+
+    // Lọc theo mã (drill-down) — áp trên raw row trước khi gộp
+    const idEntries = Object.entries(params.ids || {}).filter(
+      ([k, v]) => DIM_ID_FIELD[k] && v?.length
+    );
+    if (idEntries.length) {
+      raw = raw.filter((row) =>
+        idEntries.every(([k, vals]) =>
+          vals.includes(String(row[DIM_ID_FIELD[k]] ?? "").trim())
+        )
+      );
+    }
+
     const measures: Measure[] = schema.measures.map((m) => ({
       field: m.key,
       agg: m.key.startsWith("soChuyen") ? "SUM" : "SUM",
     }));
 
-    let result = dynamicGroupBy(raw, groupBy, measures);
+    let result = dynamicGroupBy(raw, groupBy, measures, true);
     result = applyDynamicSort(result, sortBy, sortOrder);
 
     const page = Math.max(1, params.page ?? 1);
@@ -290,6 +333,8 @@ export class ReportBuilderService {
         xe: xe.plate || d.vehicleId,
         MaXe: d.vehicleId,
         ngayNhan: dt,
+        maDon: d.orderId || "",
+        orderFile: (d as { orderFile?: string }).orderFile || "",
         thucNhan: d.actualReceived || 0,
         soChuyenNhan: 1,
       });
@@ -409,6 +454,9 @@ export class ReportBuilderService {
         xe: xe.plate || vehicleId || "—",
         MaXe: vehicleId,
         ngayGiao: dt,
+        MaNCC: ct.supplierId || "",
+        maDon: g.orderId || "",
+        orderFile: (ct as { orderFile?: string }).orderFile || "",
         thucGiao: Number(g.actualQty) || 0,
         soChuyenGiao: 1,
       });
@@ -481,6 +529,12 @@ export class ReportBuilderService {
         ncc: ct?.supplierName || nccMap[maNcc] || maNcc || "—",
         ngayGiao: dt,
         dvt: xe?.tenDVT || "—",
+        MaNCC: maNcc,
+        MaHH: productId,
+        MaKh: g.customerId || "",
+        MaXe: vehicleId,
+        MaDVT: xe?.maDVT || "",
+        maDon: g.orderId || "",
         khGiao,
         thucGiao,
         chenhLech: thucGiao - khGiao,
@@ -539,6 +593,9 @@ export class ReportBuilderService {
         xe: xe?.plate || d.vehicleId,
         phanLoai: pl,
         maDon: d.orderId || "",
+        MaNCC: d.supplierId || "",
+        MaHH: d.productId || "",
+        MaXe: d.vehicleId || "",
         thucNhan,
         thucGiao,
         ton: thucNhan - thucGiao,
@@ -615,6 +672,12 @@ export class ReportBuilderService {
         hangHoa: hhMap[productId] || productId || "—",
         ngayGiao: dt,
         htvt: xe.tenHTVT || xe.maHTVT || "—",
+        MaDVT: xe.maDVT || "",
+        MaXe: vehicleId,
+        MaKh: g.customerId || "",
+        MaHH: productId,
+        MaHTVT: xe.maHTVT || "",
+        maDon: g.orderId || "",
         thucGiao: g.actualQty || 0,
         thucNhan: ct?.actualReceived || 0,
         soChuyenVT: 1,
@@ -698,6 +761,7 @@ export class ReportBuilderService {
       const thucGiao = gh.thucGiao || 0;
       rows.push({
         maDon: o.orderId,
+        MaNCC: o.supplierId || "",
         ncc: o.supplierName || nccMap[o.supplierId] || o.supplierId,
         trangThaiDon: o.status || "",
         ngayDat: dt,

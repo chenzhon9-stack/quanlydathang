@@ -18,6 +18,16 @@ import {
   resolveColumns,
 } from "@/lib/column-prefs";
 import { matchSearchVn } from "@/lib/vn-search";
+import {
+  ReportDrillPanel,
+  type DrillContext,
+  type DrillIds,
+} from "@/components/reports/ReportDrillPanel";
+
+const DEEP_ID_KEYS = [
+  "ncc", "hangHoa", "phanLoai", "khachHang", "xe", "dvt", "htvt", "maDon",
+  "ngayGiao", "ngayNhan", "ngayDat", "trangThaiDon",
+];
 
 function defaultRange(): { from: string; to: string } {
   const now = new Date();
@@ -60,6 +70,41 @@ export function ReportBuilderView({
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>(null);
   const [search, setSearch] = useState("");
+  const [selRow, setSelRow] = useState<Record<string, unknown> | null>(null);
+  const [deepIds, setDeepIds] = useState<DrillIds | null>(null);
+  const [deepCtx, setDeepCtx] = useState<{ label: string } | null>(null);
+
+  // Deep link: ?from=&to=&gb=hangHoa,phanLoai&hangHoa=SP012&phanLoai=Bao&drill=1
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const f = sp.get("from");
+    const t = sp.get("to");
+    const gb = sp.get("gb");
+    if (f) setFromDate(f);
+    if (t) setToDate(t);
+    if (gb) {
+      const keys = gb
+        .split(",")
+        .filter((k) => schema.dimensions.some((d) => d.key === k));
+      if (keys.length) setGroupBy(keys);
+    }
+    if (sp.get("drill") === "1") {
+      const ids: DrillIds = {};
+      for (const k of DEEP_ID_KEYS) {
+        const v = sp.get(k);
+        if (v) ids[k] = v.split(",").filter(Boolean);
+      }
+      if (Object.keys(ids).length) {
+        setDeepIds(ids);
+        setDeepCtx({
+          label: Object.values(ids)
+            .map((v) => v.join("/"))
+            .join(" · "),
+        });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const load = useCallback(
     async (p = 1) => {
@@ -224,6 +269,121 @@ export function ReportBuilderView({
     return map;
   }, [items, groupBy]);
 
+  const rowIds = (row: Record<string, unknown>): DrillIds =>
+    (row._ids as DrillIds) || {};
+
+  const rowLabel = (row: Record<string, unknown>) =>
+    groupBy
+      .map((k) => String(row[k] ?? ""))
+      .filter(Boolean)
+      .join(" · ");
+
+  const drillCtx: DrillContext | null = selRow
+    ? {
+        type,
+        fromDate,
+        toDate,
+        label: rowLabel(selRow),
+        ids: rowIds(selRow),
+        values: Object.fromEntries(
+          schema.measures.map((m) => [m.key, Number(selRow[m.key]) || 0])
+        ),
+        measures: schema.measures.map((m) => ({
+          key: m.key,
+          header: m.header,
+          format: m.format,
+        })),
+      }
+    : deepIds
+      ? {
+          type,
+          fromDate,
+          toDate,
+          label: deepCtx?.label || "",
+          ids: deepIds,
+          values: {},
+          measures: [],
+        }
+      : null;
+
+  const selIndex = selRow ? filteredItems.indexOf(selRow) : -1;
+  const goRel = useCallback(
+    (delta: number) => {
+      const i = selRow ? filteredItems.indexOf(selRow) : -1;
+      const n = filteredItems[i + delta];
+      if (n) setSelRow(n);
+    },
+    [selRow, filteredItems]
+  );
+
+  function closeDrill() {
+    setSelRow(null);
+    setDeepIds(null);
+    setDeepCtx(null);
+  }
+
+  // Phím tắt: Esc đóng, ↑/↓ dòng kế (không bắt khi đang gõ vào ô nhập)
+  useEffect(() => {
+    if (!drillCtx) return;
+    function onKey(e: KeyboardEvent) {
+      const el = e.target as HTMLElement | null;
+      const typing =
+        !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+      if (e.key === "Escape") closeDrill();
+      else if (!typing && selRow && e.key === "ArrowDown") {
+        e.preventDefault();
+        goRel(1);
+      } else if (!typing && selRow && e.key === "ArrowUp") {
+        e.preventDefault();
+        goRel(-1);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drillCtx !== null, selRow, goRel]);
+
+  // Đồng bộ URL (chia sẻ link đã lọc); bỏ drill khi đóng
+  useEffect(() => {
+    const sp = new URLSearchParams();
+    if (drillCtx) {
+      sp.set("from", fromDate);
+      sp.set("to", toDate);
+      sp.set("gb", groupBy.join(","));
+      for (const [k, v] of Object.entries(drillCtx.ids)) {
+        if (v?.length) sp.set(k, v.join(","));
+      }
+      sp.set("drill", "1");
+    }
+    const qs = sp.toString();
+    const url = window.location.pathname + (qs ? `?${qs}` : "");
+    if (url !== window.location.pathname + window.location.search) {
+      window.history.replaceState(null, "", url);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selRow, deepIds, fromDate, toDate, groupBy]);
+
+  // Đổi kỳ / nhóm → dòng đang chọn không còn hợp lệ
+  useEffect(() => {
+    setSelRow(null);
+  }, [items]);
+
+  // Deep link: tìm dòng khớp _ids để panel có đủ số liệu tổng hợp
+  useEffect(() => {
+    if (!deepIds || !items.length) return;
+    const same = (a?: string[], b?: string[]) =>
+      (a || []).slice().sort().join("|") === (b || []).slice().sort().join("|");
+    const hit = items.find((r) => {
+      const ri = (r._ids as DrillIds) || {};
+      return groupBy.every((k) => same(ri[k], deepIds[k]));
+    });
+    if (hit) {
+      setSelRow(hit);
+      setDeepIds(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, deepIds]);
+
   return (
     <div className="space-y-4 max-w-full">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -357,7 +517,16 @@ export function ReportBuilderView({
                 {filteredItems.map((row, i) => (
                   <tr
                     key={i}
-                    className="border-t border-slate-100 hover:bg-slate-50"
+                    onClick={() => {
+                      setDeepIds(null);
+                      setSelRow(row);
+                    }}
+                    title="Bấm để xem chi tiết"
+                    className={`border-t border-slate-100 cursor-pointer ${
+                      selRow === row
+                        ? "bg-blue-50 hover:bg-blue-50"
+                        : "hover:bg-slate-50"
+                    }`}
                   >
                     {displayCols.map((c) => (
                       <td
@@ -429,6 +598,18 @@ export function ReportBuilderView({
             </div>
           )}
         </div>
+      )}
+      {drillCtx && (
+        <ReportDrillPanel
+          ctx={drillCtx}
+          onClose={closeDrill}
+          onPrev={selRow && selIndex > 0 ? () => goRel(-1) : undefined}
+          onNext={
+            selRow && selIndex >= 0 && selIndex < filteredItems.length - 1
+              ? () => goRel(1)
+              : undefined
+          }
+        />
       )}
       <ColumnCustomizer
         open={colOpen}
