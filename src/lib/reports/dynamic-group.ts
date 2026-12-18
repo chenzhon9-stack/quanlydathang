@@ -2,10 +2,33 @@
 
 export type Measure = { field: string; agg: "SUM" | "COUNT" };
 
+/**
+ * Chiều → field mã trong raw row (dùng cho drill-down: lọc theo MÃ, không theo tên hiển thị).
+ * Chiều ngày / phân loại / mã đơn dùng chính giá trị hiển thị.
+ */
+export const DIM_ID_FIELD: Record<string, string> = {
+  ncc: "MaNCC",
+  hangHoa: "MaHH",
+  khachHang: "MaKh",
+  xe: "MaXe",
+  htvt: "MaHTVT",
+  dvt: "MaDVT",
+  phanLoai: "phanLoai",
+  maDon: "maDon",
+  ngayGiao: "ngayGiao",
+  ngayNhan: "ngayNhan",
+  ngayDat: "ngayDat",
+  trangThaiDon: "trangThaiDon",
+};
+
+/** Chiều ẩn: cho phép groupBy dù không nằm trong schema (panel chi tiết). */
+export const HIDDEN_GROUP_DIMS = ["maDon", "orderFile"];
+
 export function dynamicGroupBy(
   rows: Record<string, unknown>[],
   groupKeys: string[],
-  measures: Measure[]
+  measures: Measure[],
+  withIds = false
 ): Record<string, unknown>[] {
   if (!rows.length) return [];
   if (!groupKeys.length) {
@@ -36,9 +59,21 @@ export function dynamicGroupBy(
       measures.forEach((m) => {
         g[m.field] = 0;
       });
+      if (withIds) g._ids = {} as Record<string, string[]>;
       groups[composite] = g;
     }
     const item = groups[composite];
+    if (withIds) {
+      // Gộp theo tên hiển thị (parity V21) nhưng giữ MỌI mã của nhóm → lọc drill-down khớp đúng số liệu dòng.
+      const ids = item._ids as Record<string, string[]>;
+      for (const k of groupKeys) {
+        const f = DIM_ID_FIELD[k];
+        const v = f ? String(row[f] ?? "").trim() : "";
+        if (!v) continue;
+        const arr = ids[k] || (ids[k] = []);
+        if (!arr.includes(v)) arr.push(v);
+      }
+    }
     measures.forEach((m) => {
       const val = Number(row[m.field]) || 0;
       if (m.agg === "SUM") item[m.field] = (item[m.field] as number) + val;
