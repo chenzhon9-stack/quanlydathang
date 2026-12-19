@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { ReportType } from "@/lib/reports/dynamic-group";
-import { PlateLink } from "@/components/StatusBadge";
 
 export type DrillIds = Record<string, string[]>;
 
@@ -228,6 +227,47 @@ export function ReportDrillPanel({
     };
   }, [trips, cfg.partyKey, cfg.dateKey]);
 
+  const [copied, setCopied] = useState(false);
+
+  /** Copy dạng TSV (Tab giữa cột, xuống dòng giữa dòng) → dán vào Excel thành bảng. */
+  async function copyTable() {
+    const cell = (v: unknown) =>
+      String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
+    const num = (n: unknown) =>
+      (Number(n) || 0).toLocaleString("vi-VN", {
+        useGrouping: false,
+        maximumFractionDigits: 2,
+      });
+    const lines = [
+      ["Ngày", "Xe", cfg.partyLabel, "Hàng hóa", cfg.measureLabel].join("\t"),
+      ...trips.map((r) =>
+        [
+          fmtDate(r[cfg.dateKey]),
+          cell(r.xe),
+          cell(r[cfg.partyKey]),
+          cell(r.hangHoa),
+          num(r[cfg.measure]),
+        ].join("\t")
+      ),
+      ["Tổng", "", "", "", num(tripSum)].join("\t"),
+    ];
+    const text = lines.join("\r\n");
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+  }
+
   const tripSum = useMemo(
     () => trips.reduce((s, r) => s + (Number(r[cfg.measure]) || 0), 0),
     [trips, cfg.measure]
@@ -383,6 +423,20 @@ export function ReportDrillPanel({
               <div className="text-rose-600 text-xs">{tripErr}</div>
             ) : (
               <>
+                <div className="flex items-center justify-end gap-2 mb-2">
+                  {copied && (
+                    <span className="text-[11px] text-emerald-600">
+                      Đã copy {trips.length} dòng — dán vào Excel (Ctrl+V)
+                    </span>
+                  )}
+                  <button
+                    onClick={copyTable}
+                    disabled={!trips.length}
+                    className="px-3 py-1 text-xs rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    📋 Copy bảng
+                  </button>
+                </div>
                 <div className="overflow-x-auto border border-slate-200 rounded-lg">
                   <table className="min-w-full text-xs">
                     <thead className="bg-slate-100 text-slate-600">
@@ -403,15 +457,7 @@ export function ReportDrillPanel({
                             {fmtDate(r[cfg.dateKey])}
                           </td>
                           <td className="px-2 py-1.5 whitespace-nowrap font-medium">
-                            <PlateLink
-                              plate={String(r.xe ?? "")}
-                              orderFile={String(r.orderFile || "") || undefined}
-                              orderId={String(r.maDon || "") || undefined}
-                            >
-                              <span className="text-blue-700">
-                                {String(r.xe ?? "—")}
-                              </span>
-                            </PlateLink>
+                            {String(r.xe ?? "—")}
                           </td>
                           <td className="px-2 py-1.5">
                             {String(r[cfg.partyKey] ?? "")}
@@ -455,9 +501,6 @@ export function ReportDrillPanel({
                     ngày để xem đủ.
                   </p>
                 )}
-                <p className="text-[11px] text-slate-400 mt-2">
-                  Bấm biển số để mở file đơn hàng.
-                </p>
               </>
             )}
           </div>
