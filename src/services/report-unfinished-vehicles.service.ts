@@ -143,6 +143,12 @@ export class UnfinishedVehiclesReport {
       remaining: number;
       status: string;
       statusLabel: string;
+      /** Dữ liệu cho modal Giao hàng (cùng nguồn tab Giao hàng) */
+      actualReceived: number;
+      receivedDate: string;
+      isDuyenHa: boolean;
+      tyleChiahet: number;
+      canWrite?: boolean;
     };
 
     const statusLabel = (s: string) => {
@@ -175,6 +181,10 @@ export class UnfinishedVehiclesReport {
         remaining,
         status: d.status || "",
         statusLabel: statusLabel(String(d.status || "")),
+        actualReceived: Number(d.actualReceived) || 0,
+        receivedDate: String(d.receivedDate || "").slice(0, 10),
+        isDuyenHa: !!d.isDuyenHa,
+        tyleChiahet: Number((d as { tyleChiahet?: number }).tyleChiahet) || 0,
       });
     }
 
@@ -296,7 +306,30 @@ export class UnfinishedVehiclesReport {
     const pageSize = Math.min(Math.max(1, filter.pageSize ?? 50), 100);
     const total = rows.length;
     const start = (page - 1) * pageSize;
-    const data = rows.slice(start, start + pageSize);
+    let data = rows.slice(start, start + pageSize);
+
+    // canWrite theo write-scope đơn cha (giống listDetails/listDeliveries) — khóa nút Giao khi không có quyền ghi
+    try {
+      const { resolveWritableOrderIdSet, orderIdWritable } = await import(
+        "@/lib/order-write-flags"
+      );
+      const yrs = [
+        ...new Set(
+          data.map((r) => Number((r.orderDate || "").slice(0, 4)) || yearHint)
+        ),
+      ];
+      const sets = await Promise.all(
+        yrs.map((y) => resolveWritableOrderIdSet(user, y))
+      );
+      data = data.map((r) => {
+        const y = Number((r.orderDate || "").slice(0, 4)) || yearHint;
+        const set = sets[yrs.indexOf(y)];
+        return { ...r, canWrite: orderIdWritable(r.orderId, set) };
+      });
+    } catch (e) {
+      console.error("[unfinished-vehicles] canWrite", e);
+      data = data.map((r) => ({ ...r, canWrite: false }));
+    }
 
     return {
       data,

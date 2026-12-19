@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ReportSubNav } from "@/components/ReportSubNav";
+import { ACTION, clientHasAny, readClientUser } from "@/lib/nav-access";
+import { DeliveryEditorModal } from "@/components/DeliveryEditorModal";
 
 type Row = {
   detailId: string;
@@ -20,6 +22,11 @@ type Row = {
   remaining: number;
   status: string;
   statusLabel: string;
+  actualReceived?: number;
+  receivedDate?: string;
+  isDuyenHa?: boolean;
+  tyleChiahet?: number;
+  canWrite?: boolean;
 };
 
 type VehicleSum = {
@@ -83,6 +90,14 @@ export default function XeChuaGiaoPage() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [showVehicleSum, setShowVehicleSum] = useState(false);
+  const [deliverRow, setDeliverRow] = useState<{
+    row: Row;
+    mode: "real" | "view";
+  } | null>(null);
+  // Cùng điều kiện nút Giao ở tab Giao hàng: quyền DELIVERY_UPDATE + quyền ghi đơn cha
+  const canUpdateDelivery = clientHasAny(readClientUser(), [
+    ...ACTION.deliveryUpdate,
+  ]);
 
   const load = useCallback(
     async (p = 1) => {
@@ -400,6 +415,9 @@ export default function XeChuaGiaoPage() {
                       {sortBy === "statusLabel" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
                     </span>
                   </th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">
+                    Hành động
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -440,12 +458,36 @@ export default function XeChuaGiaoPage() {
                         {r.statusLabel}
                       </span>
                     </td>
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
+                      {(() => {
+                        const canDeliver =
+                          canUpdateDelivery && r.canWrite !== false;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeliverRow({
+                                row: r,
+                                mode: canDeliver ? "real" : "view",
+                              })
+                            }
+                            className={`min-h-[28px] min-w-[56px] px-3 rounded-md text-xs font-semibold border active:opacity-80 ${
+                              canDeliver
+                                ? "bg-sky-600 text-white border-sky-700 hover:bg-sky-700"
+                                : "bg-white text-slate-700 border-slate-400"
+                            }`}
+                          >
+                            {canDeliver ? "Giao" : "Xem"}
+                          </button>
+                        );
+                      })()}
+                    </td>
                   </tr>
                 ))}
                 {!items.length && (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="text-center py-10 text-slate-400"
                     >
                       Không có xe còn phải giao trong khoảng ngày đặt đã chọn
@@ -477,6 +519,28 @@ export default function XeChuaGiaoPage() {
             </div>
           )}
         </div>
+      )}
+      {deliverRow && (
+        <DeliveryEditorModal
+          key={`${deliverRow.row.detailId}-${deliverRow.mode}`}
+          mode={deliverRow.mode}
+          summary={{
+            detailId: deliverRow.row.detailId,
+            vehiclePlate: deliverRow.row.vehiclePlate,
+            vehicleId: deliverRow.row.vehicleId,
+            productName: deliverRow.row.productName,
+            productId: deliverRow.row.productId,
+            quantity: deliverRow.row.quantity,
+            actualReceived: deliverRow.row.actualReceived,
+            actualDelivered: deliverRow.row.delivered,
+            receivedDate: deliverRow.row.receivedDate,
+            isDuyenHa: !!deliverRow.row.isDuyenHa,
+            tyleChiahet: Number(deliverRow.row.tyleChiahet) || 0,
+            orderDate: deliverRow.row.orderDate,
+          }}
+          onClose={() => setDeliverRow(null)}
+          onSaved={() => load(page)}
+        />
       )}
     </div>
   );
