@@ -6,6 +6,9 @@ export type Measure = { field: string; agg: "SUM" | "COUNT" };
  * Chiều → field mã trong raw row (dùng cho drill-down: lọc theo MÃ, không theo tên hiển thị).
  * Chiều ngày / phân loại / mã đơn dùng chính giá trị hiển thị.
  */
+/** Giá trị đại diện cho "không có mã" trong _ids / bộ lọc drill-down. */
+export const NONE_ID = "__NONE__";
+
 export const DIM_ID_FIELD: Record<string, string> = {
   ncc: "MaNCC",
   hangHoa: "MaHH",
@@ -68,8 +71,9 @@ export function dynamicGroupBy(
       const ids = item._ids as Record<string, string[]>;
       for (const k of groupKeys) {
         const f = DIM_ID_FIELD[k];
-        const v = f ? String(row[f] ?? "").trim() : "";
-        if (!v) continue;
+        if (!f) continue;
+        // Mã trống → NONE_ID (để drill-down lọc đúng nhóm "chưa có mã", không bỏ qua chiều đó)
+        const v = String(row[f] ?? "").trim() || NONE_ID;
         const arr = ids[k] || (ids[k] = []);
         if (!arr.includes(v)) arr.push(v);
       }

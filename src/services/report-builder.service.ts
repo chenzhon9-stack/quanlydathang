@@ -21,6 +21,7 @@ import { ymdDate, currentYearVN } from "@/lib/sheets/date";
 import {
   dynamicGroupBy,
   DIM_ID_FIELD,
+  NONE_ID,
   HIDDEN_GROUP_DIMS,
   applyDynamicSort,
   REPORT_SCHEMAS,
@@ -189,7 +190,9 @@ export class ReportBuilderService {
     if (idEntries.length) {
       raw = raw.filter((row) =>
         idEntries.every(([k, vals]) =>
-          vals.includes(String(row[DIM_ID_FIELD[k]] ?? "").trim())
+          vals.includes(
+            String(row[DIM_ID_FIELD[k]] ?? "").trim() || NONE_ID
+          )
         )
       );
     }
