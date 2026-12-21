@@ -14,8 +14,8 @@
     "audit:formula": "node scripts/audit-formula-cells.mjs"
   },
   "dependencies": {
+    "@googleapis/sheets": "^18.3.0",
     "exceljs": "^4.4.0",
-    "googleapis": "^144.0.0",
     "next": "^15.5.31",
     "nodemailer": "^6.10.1",
     "react": "^19.0.0",
