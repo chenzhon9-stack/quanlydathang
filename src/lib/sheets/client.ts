@@ -1,4 +1,4 @@
-import { google, sheets_v4 } from "googleapis";
+import { sheets, auth as gauth, type sheets_v4 } from "@googleapis/sheets";
 import { currentYearVN } from "./date";
 
 let sheetsClient: sheets_v4.Sheets | null = null;
@@ -96,12 +96,12 @@ export function getSheetsClient(): sheets_v4.Sheets {
   // Vercel / env often stores \n as literal backslash-n
   key = key.replace(/\\n/g, "\n");
 
-  const auth = new google.auth.JWT({
+  const auth = new gauth.JWT({
     email,
     key,
     scopes: ["https://www.googleapis.com/auth/spreadsheets"],
   });
 
-  sheetsClient = google.sheets({ version: "v4", auth });
+  sheetsClient = sheets({ version: "v4", auth });
   return sheetsClient;
 }
