@@ -960,8 +960,8 @@ export function PricesPanel() {
             if (e.target === e.currentTarget && !busy) setModalOpen(false);
           }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[92dvh]">
+            <div className="px-5 py-4 border-b border-slate-200 shrink-0">
               <h3 className="font-bold text-slate-800">
                 {editing
                   ? `Sửa giá ${editing.idGia}`
@@ -975,7 +975,7 @@ export function PricesPanel() {
                   " · Sao chép: chỉnh TuNgay/Đơn giá rồi Lưu để tạo mốc mới"}
               </p>
             </div>
-            <div className="px-5 py-4 space-y-3">
+            <div className="px-5 py-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
               <label className="block text-xs text-slate-600">
                 Nhà cung cấp *
                 <select
@@ -1080,7 +1080,7 @@ export function PricesPanel() {
                 </label>
               )}
             </div>
-            <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
+            <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={busy}
@@ -1111,7 +1111,7 @@ export function PricesPanel() {
               setCopyModalOpen(false);
           }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[92dvh]">
             <div className="px-5 py-4 border-b border-slate-200">
               <h3 className="font-bold text-slate-800">
                 Copy giá theo hàng hóa
@@ -1120,7 +1120,7 @@ export function PricesPanel() {
                 Copy mốc giá HH nguồn sang nhiều HH đích (V21)
               </p>
             </div>
-            <div className="px-5 py-4 space-y-3 max-h-[70vh] overflow-y-auto">
+            <div className="px-5 py-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
               <label className="block text-xs text-slate-600">
                 Hàng hóa nguồn *
                 <select
@@ -1296,7 +1296,7 @@ export function PricesPanel() {
                 </div>
               )}
             </div>
-            <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
+            <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={copyBusy}
@@ -1327,8 +1327,8 @@ export function PricesPanel() {
               setAdjustModalOpen(false);
           }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-2">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[92dvh]">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
               <div>
                 <h3 className="font-bold text-slate-800">
                   Điều chỉnh giá hàng loạt theo NCC
@@ -1349,7 +1349,7 @@ export function PricesPanel() {
                 ×
               </button>
             </div>
-            <div className="px-5 py-4 space-y-3 max-h-[70vh] overflow-y-auto">
+            <div className="px-5 py-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
               <label className="block text-xs font-medium text-slate-700">
                 Nhà cung cấp *
                 <select
@@ -1682,7 +1682,7 @@ export function PricesPanel() {
                 </div>
               )}
             </div>
-            <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
+            <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={adjustBusy}
